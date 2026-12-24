@@ -455,19 +455,30 @@ DWORD spawn(const SpawnParameters& sp, HANDLE& processHandle)
   const auto wcommandLine = commandLine.toStdWString();
   const auto wcwd         = cwd.toStdWString();
 
-  const DWORD flags = CREATE_BREAKAWAY_FROM_JOB;
+  const auto start = [&](DWORD flags) {
+    // CreateProcess may write into the command line
+    std::wstring line = wcommandLine;
+    if (sp.hooked) {
+      success = ::usvfsCreateProcessHooked(nullptr, line.data(), nullptr, nullptr,
+                                           inheritHandles, flags, nullptr, wcwd.c_str(),
+                                           &si, &pi);
+    } else {
+      success = ::CreateProcess(nullptr, line.data(), nullptr, nullptr, inheritHandles,
+                                flags, nullptr, wcwd.c_str(), &si, &pi);
+    }
+    return success ? ERROR_SUCCESS : GetLastError();
+  };
 
-  if (sp.hooked) {
-    success = ::usvfsCreateProcessHooked(
-        nullptr, const_cast<wchar_t*>(wcommandLine.c_str()), nullptr, nullptr,
-        inheritHandles, flags, nullptr, wcwd.c_str(), &si, &pi);
-  } else {
-    success = ::CreateProcess(nullptr, const_cast<wchar_t*>(wcommandLine.c_str()),
-                              nullptr, nullptr, inheritHandles, flags, nullptr,
-                              wcwd.c_str(), &si, &pi);
+  auto e = start(CREATE_BREAKAWAY_FROM_JOB);
+
+  BOOL inJob = FALSE;
+  if (e == ERROR_ACCESS_DENIED && ::IsProcessInJob(GetCurrentProcess(), nullptr, &inJob) &&
+      inJob) {
+    // whatever started this program does not let its children leave its job
+    log::debug("starting the program inside the job of this one");
+    e = start(0);
   }
 
-  const auto e = GetLastError();
   env::setPath(oldPath);
 
   if (!success) {

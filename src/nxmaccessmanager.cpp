@@ -618,6 +618,7 @@ NXMAccessManager::NXMAccessManager(QObject* parent, Settings* s,
   m_NexusOAuthReplyHandler.reset(new QOAuthHttpServerReplyHandler(
       QHostAddress::LocalHost, NexusOAuth::redirectPort(), this));
   m_NexusOAuth->setReplyHandler(m_NexusOAuthReplyHandler.get());
+  m_NexusOAuthReplyHandler->close();  // connectOrRefresh() opens it
 
   connect(m_NexusOAuth.get(), &QOAuth2AuthorizationCodeFlow::requestFailed, this,
           [&](QAbstractOAuth::Error error) {

@@ -212,7 +212,7 @@ void Tab::fillOrder()
     }
     if (!r.issue.text.isEmpty()) {
       i->setText(ColNote, r.issue.text);
-      i->setToolTip(ColNote, r.issue.text);
+      i->setToolTip(ColNote, "<p>" + r.issue.text.toHtmlEscaped() + "</p>");
       i->setIcon(ColNote, QIcon(r.issue.fatal ? ":/MO/gui/problem" : ":/MO/gui/warning"));
     }
     if (!r.loads()) {
@@ -285,6 +285,7 @@ void Tab::adopt()
                   tr("Make these mods from the game folder part of the mod list?\n\n%1")
                       .arg(names.join("\n")),
                   QMessageBox::NoButton, this);
+  box.setTextFormat(Qt::PlainText);
   box.setInformativeText(
       tr("Each one is copied into a mod of its own, with its settings, and keeps its place "
          "in the order. The originals are moved out of the game folder to:\n%1\n\nFrom then "
@@ -300,7 +301,10 @@ void Tab::adopt()
   QStringList errors;
   m_game->sync()->adopt(folders, backup, errors);
   if (!errors.isEmpty()) {
-    QMessageBox::warning(this, tr("Take over mods"), errors.join("\n"));
+    QMessageBox failed(QMessageBox::Warning, tr("Take over mods"), errors.join("\n"),
+                       QMessageBox::Ok, this);
+    failed.setTextFormat(Qt::PlainText);
+    failed.exec();
   }
 }
 

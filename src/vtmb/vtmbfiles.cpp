@@ -556,6 +556,25 @@ QString withGameFolder(const QString& arguments, const QString& folder)
   return ("-game " + folder + " " + arguments).trimmed();
 }
 
+bool staysInside(const QString& path)
+{
+  const QString p = QString(path).replace('\\', '/');
+  if (p.contains(':') || p.contains(QChar(0)) || p.startsWith('/')) {
+    return false;
+  }
+  for (QString part : p.split('/')) {
+    // Windows drops dots and spaces at the end of a name: ".. " is ".." too
+    const bool up = part.startsWith("..");
+    while (part.endsWith('.') || part.endsWith(' ')) {
+      part.chop(1);
+    }
+    if (up && part.isEmpty()) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool isDocumentation(const QString& fileName)
 {
   static const QRegularExpression names(

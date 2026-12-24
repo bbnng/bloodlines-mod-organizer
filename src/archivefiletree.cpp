@@ -23,6 +23,23 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "archivefiletree.h"
 
 #include "log.h"
+#include "vtmb/vtmbfiles.h"
+#include <report.h>
+#include <utility.h>
+
+// Every file that is unpacked passes here. The archive library takes a full path such as
+// "C:/..." as it is, so a malicious download could write anywhere.
+static void addOutput(FileData* file, const QString& path)
+{
+  if (!vtmb::staysInside(path)) {
+    throw MOBase::MyException(
+        QObject::tr("This download was not installed: it wants to write a file outside of "
+                    "its own mod folder (%1). Normal mods do not do that, it may be "
+                    "malicious.")
+            .arg(path));
+  }
+  file->addOutputFilePath(path.toStdWString());
+}
 
 using namespace MOBase;
 
@@ -107,15 +124,14 @@ public:  // Overrides:
             dynamic_cast<const ArchiveFileTreeImpl&>(*entry);
         QString tmp = path + archiveEntry.name();
         if (archiveEntry.m_Index != -1) {
-          data[archiveEntry.m_Index]->addOutputFilePath(tmp.toStdWString());
+          addOutput(data[archiveEntry.m_Index], tmp);
         }
         mapToArchive(*archiveEntry.astree(), tmp, data);
       } else {
         const ArchiveFileEntry& archiveFileEntry =
             dynamic_cast<const ArchiveFileEntry&>(*entry);
         if (archiveFileEntry.m_Index != -1) {
-          data[archiveFileEntry.m_Index]->addOutputFilePath(
-              (path + archiveFileEntry.name()).toStdWString());
+          addOutput(data[archiveFileEntry.m_Index], path + archiveFileEntry.name());
         }
       }
     }
@@ -263,7 +279,7 @@ void mapToArchive(std::vector<FileData*> const& data, It begin, It end)
     auto* aentry = dynamic_cast<const ArchiveFileEntry*>(entry.get());
 
     if (aentry->m_Index != -1) {
-      data[aentry->m_Index]->addOutputFilePath(aentry->path().toStdWString());
+      addOutput(data[aentry->m_Index], aentry->path());
     }
 
     if (entry->isDir()) {

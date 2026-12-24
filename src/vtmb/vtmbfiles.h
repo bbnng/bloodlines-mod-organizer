@@ -196,6 +196,10 @@ Layout recognize(const Node& download);
 // readme, license and pictures at the top of a download
 bool isDocumentation(const QString& fileName);
 
+// Does this path of a downloaded archive stay inside the folder it is unpacked to? Not
+// with "..", a drive, a stream or a start at the root.
+bool staysInside(const QString& path);
+
 // Start parameters of Vampire.exe with "-game <folder>" in front, unless they already name a
 // folder or ask for the patch's own launcher menu.
 QString withGameFolder(const QString& arguments, const QString& folder);

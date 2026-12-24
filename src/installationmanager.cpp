@@ -20,6 +20,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <tuple>
 
 #include "installationmanager.h"
+#include "vtmb/vtmbfiles.h"
 
 #include "categories.h"
 #include "filesystemutilities.h"
@@ -510,6 +511,10 @@ InstallationResult InstallationManager::doInstall(ModInstallationInfo& info)
 
   // Copy the created files:
   for (auto& p : m_CreatedFiles) {
+    if (!vtmb::staysInside(p.first->path())) {
+      log::error("not written, outside of the mod: {}", p.first->path());
+      continue;
+    }
     QString destPath =
         QDir::cleanPath(targetDirectory + QDir::separator() + p.first->path());
     log::debug("Moving {} to {}.", p.second, destPath);

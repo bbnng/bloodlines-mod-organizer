@@ -34,7 +34,9 @@ MOMultiProcess::MOMultiProcess(bool allowMultiple, QObject* parent)
     connect(&m_Server, SIGNAL(newConnection()), this, SLOT(receiveMessage()),
             Qt::QueuedConnection);
     // has to be called before listen
-    m_Server.setSocketOptions(QLocalServer::WorldAccessOption);
+    //
+    // only this user: a message can start programs, other accounts have no business here
+    m_Server.setSocketOptions(QLocalServer::UserAccessOption);
     m_Server.listen(s_Key);
   }
 }

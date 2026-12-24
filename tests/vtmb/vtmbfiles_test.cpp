@@ -193,6 +193,12 @@ static void start()
   EQ(withGameFolder("-launcher", f).toUtf8(), "-launcher"); EQ(withGameFolder("-gamepad", f).toUtf8(), "-game Unofficial_Patch -gamepad"); EQ(withGameFolder("-window", "").toUtf8(), "-window");
 }
 
+static void inside()
+{
+  for (const char* p : {"Bin/loader/x.vtm", "a..b/c", "...x/y", "x", "Bin\\x.dll", "readme v1.0.txt", "."}) CHECK(staysInside(p));
+  for (const char* p : {"../x", "a/../../x", "a\\..\\x", "C:/x", "c:x", "/x", "\\\\srv\\x", "a/.. /x", "a/...", "x.dll:stream"}) CHECK(!staysInside(p));
+}
+
 static void real(const QString& vtm)
 {
   if (QFileInfo::exists(vtm)) std::printf("blse.vtm version: \"%s\"\n", qPrintable(blseVersion(vtm)));
@@ -200,7 +206,7 @@ static void real(const QString& vtm)
 
 int main(int argc, char** argv)
 {
-  versions(); manifest(); loadOrder(); sync(); requirements(); files(); downloads(); settings(); start();
+  versions(); manifest(); loadOrder(); sync(); requirements(); files(); downloads(); settings(); start(); inside();
   if (argc > 1) real(QString::fromLocal8Bit(argv[1]));
   std::printf("%d checks, %d failed\n", checks, failed);
   return failed != 0;

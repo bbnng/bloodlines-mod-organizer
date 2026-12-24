@@ -1,33 +1,127 @@
-name: Build ModOrganizer 2
+name: Build and Package
+
+# Every push and pull request builds the whole program with packaging/build.ps1, runs the tests
+# that need no window and packs the zip. Pushing a version tag (for example b0.1) also publishes
+# a GitHub release with the zip built here, so every released file comes from this workflow.
 
 on:
   push:
     branches: [master]
+    tags:
+      - "b[0-9]+.[0-9]+*"
+    paths-ignore: ["**.md", ".github/ISSUE_TEMPLATE/**", ".github/release-notes/**"]
   pull_request:
-    types: [opened, synchronize, reopened]
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 env:
-  VCPKG_BINARY_SOURCES: ${{ vars.AZ_BLOB_VCPKG_URL != '' && format('clear;x-azblob,{0},{1},readwrite', vars.AZ_BLOB_VCPKG_URL, secrets.AZ_BLOB_SAS) || '' }}
+  BMO_ROOT: C:\bmo
+  VCPKG_DEFAULT_BINARY_CACHE: C:\bmo\vcpkg_cache
 
 jobs:
   build:
-    runs-on: windows-2022
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 240
     steps:
-      - name: Build ModOrganizer
-        id: build-modorganizer
-        uses: ModOrganizer2/build-with-mob-action@master
-        with:
-          qt-modules: qtpositioning qtwebchannel qtwebengine qtwebsockets qtnetworkauth
-          mo2-dependencies: usvfs uibase bsatk esptk archive lootcli
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Install ModOrganizer
+      - name: The tag must name the program's version
+        if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: |
-          cmake --install vsbuild --config RelWithDebInfo
-        working-directory: ./build/${{ github.event.repository.name }}
+          if (!(Select-String -Path src/vtmb/vtmbapp.h -SimpleMatch 'AppVersion[] = "${{ github.ref_name }}"')) {
+            throw "src/vtmb/vtmbapp.h has another version than the tag ${{ github.ref_name }}"
+          }
+          if (!(Test-Path ".github/release-notes/${{ github.ref_name }}.md")) { throw "no release notes" }
 
-      - name: Package ModOrganizer
-        uses: actions/upload-artifact@master
+      - name: Kept downloads and libraries
+        id: cache
+        uses: actions/cache/restore@v4
         with:
-          name: modorganizer
-          path: ./install/bin
+          path: |
+            C:\bmo\vcpkg_cache
+            C:\bmo\tools\qt
+          key: libraries-${{ hashFiles('packaging/vcpkg/**', 'packaging/sources.txt', 'packaging/get_qt.sh') }}
+          restore-keys: libraries-
+
+      - name: Sources
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          packaging/build.ps1 -Step sources
+
+      - name: Qt
+        shell: pwsh
+        run: packaging/build.ps1 -Step qt
+
+      - name: Libraries
+        shell: pwsh
+        run: packaging/build.ps1 -Step libraries
+
+      - name: Virtual file system
+        shell: pwsh
+        run: packaging/build.ps1 -Step usvfs
+
+      - name: Keep downloads and libraries for the next run
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            C:\bmo\vcpkg_cache
+            C:\bmo\tools\qt
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Program
+        shell: pwsh
+        run: packaging/build.ps1 -Step program
+
+      - name: Tests
+        shell: pwsh
+        run: packaging/build.ps1 -Step tests
+
+      - name: Package
+        shell: pwsh
+        run: packaging/build.ps1 -Step package
+
+      - name: Upload zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloodlinesModOrganizer
+          path: C:\bmo\dist\BloodlinesModOrganizer-*.zip
+          compression-level: 0
+          if-no-files-found: error
+
+      # only for tests/ui/run.ps1 against exactly this zip
+      - name: Upload test plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-plugin
+          path: C:\bmo\build\uitest\bmo_uitest.dll
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download zip
+        uses: actions/download-artifact@v4
+        with:
+          name: BloodlinesModOrganizer
+          path: dist
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" dist/BloodlinesModOrganizer-*.zip --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "Bloodlines Mod Organizer ${TAG}" --notes-file ".github/release-notes/${TAG}.md"

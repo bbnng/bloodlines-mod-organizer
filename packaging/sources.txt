@@ -1,0 +1,14 @@
+# The other parts of the program, each at a fixed commit: folder, address, commit
+usvfs https://github.com/bbnng/usvfs 2f8a20bfe7cda4f920766eb653c7cf97eeb93562
+modorganizer-nxmhandler https://github.com/bbnng/modorganizer-nxmhandler a79df2b81979a0a24829a3ab44dba380bc83d847
+cmake_common https://github.com/ModOrganizer2/cmake_common 8287612282c77028dedf54151fabfddff47d72bf
+modorganizer-uibase https://github.com/ModOrganizer2/modorganizer-uibase edc09d390348244c2e00d189058140bae5d92934
+modorganizer-bsatk https://github.com/ModOrganizer2/modorganizer-bsatk a0005bf41921c130c6e9cd561dc29cba0621d56b
+modorganizer-helper https://github.com/ModOrganizer2/modorganizer-helper 88da375f05b11addce65809a49c3e5318b84591d
+modorganizer-installer_manual https://github.com/ModOrganizer2/modorganizer-installer_manual 3ff03327656662a5ce3a7e9fb6b44952d1bb379f
+modorganizer-installer_quick https://github.com/ModOrganizer2/modorganizer-installer_quick 1773580d2ecad6f4c857f0a39564883f4b268d49
+modorganizer-installer_bundle https://github.com/ModOrganizer2/modorganizer-installer_bundle 1d7f9dc09a3283f8d59b7d8669a7018ed7840fe0
+modorganizer-installer_fomod https://github.com/ModOrganizer2/modorganizer-installer_fomod 7c3995682134a63b5040b7865b88a3749b056d68
+modorganizer-preview_base https://github.com/ModOrganizer2/modorganizer-preview_base a8b2c5137d6b011275ea6f113a930b3481331cde
+modorganizer-tool_inieditor https://github.com/ModOrganizer2/modorganizer-tool_inieditor 18b0e1c5869c1f6b6c129b7a3758142b582fea8c
+vcpkg https://github.com/microsoft/vcpkg 4a8137c3f270e790e83bf168ca4e7ddd3833e27e

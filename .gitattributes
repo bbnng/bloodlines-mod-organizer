@@ -5,3 +5,7 @@
 # to native line endings on checkout.
 *.cpp text eol=crlf
 *.h text eol=crlf
+
+# Used by the build as they are, also by bash and git apply
+packaging/** text eol=lf
+packaging/readme.txt text eol=crlf

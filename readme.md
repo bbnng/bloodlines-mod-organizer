@@ -1,94 +1,90 @@
-# Mod Organizer
+# Bloodlines Mod Organizer
 
-Mod Organizer (MO) is a tool for managing mod collections of arbitrary size. It is specifically designed for people who like to experiment with mods and thus need an easy and reliable way to install and uninstall them.
-Mod Organizer 2 is a mod manager created by Tannin to support 64-bit games like Skyrim Special Edition and Fallout 4 in addition to all the 32-bit games MO1 already supported.
+A mod manager for *Vampire: The Masquerade – Bloodlines* and the
+[Bloodlines Script Extender (BLSE)](https://github.com/bbnng/bloodlines-script-extender). It is
+[Mod Organizer 2](https://github.com/ModOrganizer2/modorganizer), made to fit this one game.
 
-Tannin discontinued the project when he was hired by the Nexus team to develop their new Vortex mod manager.
-MO2 was not completed and was left with many issues. LePresidente managed to fix it to a usable state by himself after SkyrimSE came out, adding support for it, and releasing v2.0.8.
-The project took up speed again after a few more coders showed up in late 2017, and a lot of progress has been made.
+Your game folder stays clean: every mod lives in a folder of its own, and the game only sees the mods while it runs
+from the program. Switch a mod off and it is gone, without a trace.
 
-## Help Wanted!
-Mod Organizer 2 is an open project in the hands of the community, there are problems that need to be solved and things that could be added. MO2 really needs developers and if you have the programming skills and some free time you can really improve the experience of the modding community.
+**[Download the newest version](https://github.com/bbnng/bloodlines-mod-organizer/releases/latest)**
 
-To have more information, please join the open MO2 Development Discord server: [Mod Organizer 2](https://discord.gg/ewUVAqyrQX)
-If you want to help translate MO2 to your language you should join the Discord server too and head to the #translation channel.
-To setup a development environment on your machine, there is the [mob project](https://github.com/modorganizer2/mob) that handles that.
-If you want to submit your code changes, please use a good formatting style like the default one in Visual Studio.
+## What is different from Mod Organizer 2
 
-Through the work of a few people of the community MO2 has come quite far, now it needs some more of those people to go further.
+- **Mods go where this game needs them:** `Bin`, `Unofficial_Patch`, `Vampire` and the game's main folder. The original
+  only fills one data folder.
+- **The installer knows the mods of this game:** BLSE mod folders, `.vtm` plugins, loose game files, archives with
+  several mods. Most mods install without a question.
+- **One order for everything:** the mod list and BLSE's `loadorder.txt` follow each other. Change the order in one, and
+  the other changes too. Your comments and switched-off lines in the file stay.
+- **Conflicts** are also found between files in two different BLSE mod folders.
+- **BLSE tab:** what BLSE loads and in which order, its logs, and a button that takes over the BLSE mods you already
+  have in the game folder.
+- **Warnings** for missing requirements, mods that load too early, mods installed twice, a missing BLSE or Unofficial
+  Patch, and for switching off a mod whose items may be in your saves.
+- **Your changes to a mod's settings** (`.ini`) survive an update of the mod.
+- **Profiles** can have their own game settings and their own saves. Your normal saves are never touched.
+- **`Vampire.exe` always starts with `-game Unofficial_Patch`.**
+- A faster [virtual file system](https://github.com/bbnng/usvfs) with working fonts, so that mods like
+  [GiltUI](https://github.com/bbnng/gilt-ui) look right.
+- Safer handling of downloads: an archive cannot write outside its own mod folder.
 
-## Reporting Issues:
-Issues should be reported to the GitHub page or on the open Discord server: [Mod Organizer 2](https://discord.gg/ewUVAqyrQX). Here is also where dev builds are tested, bugs are reported and investigated, suggestions are discussed and a lot more.
+It lives next to a normal Mod Organizer 2 and shares no settings, instances or logins with it.
 
-Credits to Tannin, LePresidente, Silarn, erasmux, AL12, LostDragonist, AnyOldName3, isa, Holt59, Project579, przester, Qudix, RJ, Jonathan Feenstra and many others for the development.
+## Requirements
 
-## Download Location
+- Windows 10 or 11, 64-bit
+- *Vampire: The Masquerade – Bloodlines* (Steam or GOG) with the **Unofficial Patch**
+- **BLSE** for BLSE mods. You can install it in the program like any other mod.
 
-* on [GitHub.com](https://github.com/Modorganizer2/modorganizer/releases)
-* on [NexusMods.com](https://www.nexusmods.com/site/mods/6)
+## Installing
 
-## Old Download Location
+1. Download the zip from the [releases page](https://github.com/bbnng/bloodlines-mod-organizer/releases) and extract it
+   to any folder **outside** the game folder.
+2. Start `BloodlinesModOrganizer.exe` and choose your `Vampire.exe`.
+3. Drag mod archives into the window, or use the button in the top left corner to install them.
+4. If you already have BLSE mods in the game folder: open the **BLSE** tab and let the program take them over.
+5. Press **Run**. Mods are only active when the game is started from here.
 
-* [TanninOne/modorganizer/releases](https://github.com/TanninOne/modorganizer/releases)
+To update, extract the new version over the old one; your mods and profiles stay. To remove the program, delete its
+folder. Mods and profiles are in the folder you chose when you created the instance.
+
+## Good to know
+
+- This is a beta. Back up your saves before you start.
+- Maps load a few seconds slower than without the program.
+- The program is not signed, so Windows may ask before the first start.
+- Programs that change the game's files (map editors and the like) only see your mods when you start them from here.
+- A mod is a program: only install mods from people you trust.
+
+## Reporting a problem
+
+Please use the [issues page](https://github.com/bbnng/bloodlines-mod-organizer/issues) here and attach the files from
+the program's `logs` folder. Do not report problems of this program to the Mod Organizer 2 team.
 
 ## Building
 
-Please refer to [Modorganizer2/mob](https://github.com/modorganizer2/mob) for build instructions.
+`packaging\build.ps1` builds everything from nothing: Mod Organizer 2's other parts at fixed versions
+(`packaging\sources.txt`), Qt, the libraries, the program and the zip. You need Visual Studio with "Desktop development
+with C++", Git, 7-Zip and about 15 GB of space.
 
-## Other Repositories
+```
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Root C:\bmo
+```
 
-MO2 consists of multiple repositories on GitHub. The mob project will download them automatically as required. They should however also be buildable individually.
-Here is a complete list:
+GitHub Actions runs the same script, and every release comes from there. Our own code is in `src\vtmb`. Tests:
 
-* https://github.com/LePresidente/cpython-1
-* https://github.com/ModOrganizer2/cmake_common
-* https://github.com/ModOrganizer2/githubpp
-* https://github.com/ModOrganizer2/modorganizer
-* https://github.com/ModOrganizer2/modorganizer-archive
-* https://github.com/ModOrganizer2/modorganizer-basic_games
-* https://github.com/ModOrganizer2/modorganizer-bsatk
-* https://github.com/ModOrganizer2/modorganizer-bsa_extractor
-* https://github.com/ModOrganizer2/modorganizer-check_fnis
-* https://github.com/ModOrganizer2/modorganizer-diagnose_basic
-* https://github.com/ModOrganizer2/modorganizer-esptk
-* https://github.com/ModOrganizer2/modorganizer-fnistool
-* https://github.com/ModOrganizer2/modorganizer-helper
-* https://github.com/ModOrganizer2/modorganizer-game_enderal
-* https://github.com/ModOrganizer2/modorganizer-game_fallout3
-* https://github.com/ModOrganizer2/modorganizer-game_fallout4
-* https://github.com/ModOrganizer2/modorganizer-game_fallout4vr
-* https://github.com/ModOrganizer2/modorganizer-game_falloutnv
-* https://github.com/ModOrganizer2/modorganizer-game_features
-* https://github.com/ModOrganizer2/modorganizer-game_gamebryo
-* https://github.com/ModOrganizer2/modorganizer-game_morrowind
-* https://github.com/ModOrganizer2/modorganizer-game_oblivion
-* https://github.com/ModOrganizer2/modorganizer-game_skyrim
-* https://github.com/ModOrganizer2/modorganizer-game_skyrimSE
-* https://github.com/ModOrganizer2/modorganizer-game_skyrimVR
-* https://github.com/ModOrganizer2/modorganizer-game_starfield
-* https://github.com/ModOrganizer2/modorganizer-game_ttw
-* https://github.com/ModOrganizer2/modorganizer-installer_bain
-* https://github.com/ModOrganizer2/modorganizer-installer_wizard
-* https://github.com/ModOrganizer2/modorganizer-installer_bundle
-* https://github.com/ModOrganizer2/modorganizer-installer_fomod
-* https://github.com/ModOrganizer2/modorganizer-installer_fomod_csharp
-* https://github.com/ModOrganizer2/modorganizer-installer_manual
-* https://github.com/ModOrganizer2/modorganizer-installer_ncc
-* https://github.com/ModOrganizer2/modorganizer-installer_omod
-* https://github.com/ModOrganizer2/modorganizer-installer_quick
-* https://github.com/ModOrganizer2/modorganizer-lootcli
-* https://github.com/ModOrganizer2/modorganizer-NCC
-* https://github.com/ModOrganizer2/modorganizer-nxmhandler
-* https://github.com/ModOrganizer2/modorganizer-plugin_python
-* https://github.com/ModOrganizer2/modorganizer-preview_base
-* https://github.com/ModOrganizer2/modorganizer-preview_dds
-* https://github.com/ModOrganizer2/modorganizer-form43_checker
-* https://github.com/ModOrganizer2/modorganizer-script_extender_plugin_checker
-* https://github.com/ModOrganizer2/modorganizer-tool_configurator
-* https://github.com/ModOrganizer2/modorganizer-tool_inibakery
-* https://github.com/ModOrganizer2/modorganizer-uibase
-* https://github.com/ModOrganizer2/usvfs
+- `tests\vtmb`: the rules (load order, recognizing downloads, saves), a few seconds, no window
+- `tests\ui`: operates the finished program with a made-up game, on a hidden desktop
 
-### Unused Repositories
-* https://github.com/ModOrganizer2/modorganizer-hookdll
-* https://github.com/TanninOne/modorganizer-tool_nmmimport
+To publish a version: change `AppVersion` in `src\vtmb\vtmbapp.h`, write `.github\release-notes\<version>.md` and push a
+tag with the name of the version, for example `b0.2`.
+
+## Credits and licence
+
+Almost everything here is the work of the **Mod Organizer 2** team: Tannin, who created it, LePresidente, Silarn, erasmux,
+AL12, LostDragonist, AnyOldName3, isa, Holt59, Project579, przester, Qudix, RJ, Jonathan Feenstra and many others. The icon
+is a red version of their logo. This project is not made or supported by them.
+
+Free software under the [GNU General Public License 3.0](LICENSE), like Mod Organizer 2. Not affiliated with the makers or
+owners of the game.

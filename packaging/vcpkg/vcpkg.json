@@ -1,0 +1,23 @@
+{
+  "dependencies": [
+    "7zip",
+    "boost-accumulators",
+    "boost-assign",
+    "boost-date-time",
+    "boost-graph",
+    "boost-headers",
+    "boost-interprocess",
+    "boost-program-options",
+    "boost-signals2",
+    "boost-thread",
+    "boost-uuid",
+    "lz4",
+    "mo2-archive",
+    "mo2-dds-header",
+    "mo2-esptk",
+    "mo2-libbsarch",
+    "mo2-lootcli-header",
+    "usvfs",
+    "zlib"
+  ]
+}

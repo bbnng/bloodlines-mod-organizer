@@ -1,0 +1,249 @@
+#include "uitest.h"
+#include "crash.h"
+#include <QAbstractButton>
+#include <QAbstractItemView>
+#include <QApplication>
+#include <QDialog>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFileInfo>
+#include <QLabel>
+#include <QMainWindow>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QTabWidget>
+#include <QTimer>
+#include <QTreeWidget>
+#include <uibase/iinstallationmanager.h>
+#include <uibase/iplugingame.h>
+#include <uibase/iplugindiagnose.h>
+#include <memory>
+using namespace MOBase;
+
+bool UiTest::init(IOrganizer* o)
+{
+  m_o       = o;
+  m_zips    = qEnvironmentVariable("BMO_TEST_ZIPS");
+  m_results = qEnvironmentVariable("BMO_TEST_RESULTS");
+  if (m_results.isEmpty()) return true;
+  catchCrashes((m_results + "/crash.txt").toStdWString().c_str());
+  m_out.setFileName(m_results + "/result.txt");
+  (void)m_out.open(QIODevice::WriteOnly);
+  o->onUserInterfaceInitialized([this](QMainWindow* w) {
+    m_window = w;
+    answer("No", "0_nexus");  // never touch the Nexus links of this PC
+    QTimer::singleShot(2500, this, &UiTest::run);
+  });
+  return true;
+}
+void UiTest::say(const QString& line) { m_out.write(line.toUtf8() + "\n"); m_out.flush(); }
+void UiTest::check(bool ok, const QString& what) { ++m_checks; if (!ok) ++m_failed; say((ok ? "ok      " : "FAILED  ") + what); }
+void UiTest::wait(int ms) { QEventLoop l; QTimer::singleShot(ms, &l, &QEventLoop::quit); l.exec(); }
+bool UiTest::until(const std::function<bool()>& f, int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) { if (f()) return true; wait(50); } return f(); }
+void UiTest::shot(QWidget* w, const QString& name) { w->grab().save(m_results + "/" + name + ".png"); }
+QString UiTest::text(const QString& file) const { QFile f(file); return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString("(no file)"); }
+QStringList UiTest::order() const
+{
+  QStringList l;
+  for (auto& s : text(m_game + "/Bin/loader/blse/mods/loadorder.txt").split('\n')) if (const auto t = s.section('#', 0, 0).trimmed(); !t.isEmpty()) l << t;
+  return l;
+}
+void UiTest::answer(const QString& button, const QString& shotName)
+{
+  auto* t = new QTimer(this);
+  auto tries = std::make_shared<int>(0);
+  t->setInterval(150);
+  connect(t, &QTimer::timeout, this, [=, this] {
+    if (++*tries > 200) { say("note    no dialog came for \"" + button + "\""); t->deleteLater(); return; }
+    auto* w = QApplication::activeModalWidget();
+    if (!w || !w->isVisible()) return;
+    for (auto* b : w->findChildren<QAbstractButton*>()) {
+      if (b->isVisible() && QString(b->text()).remove('&').compare(button, Qt::CaseInsensitive) == 0) {
+        if (!shotName.isEmpty()) shot(w, shotName);
+        t->stop(); t->deleteLater();
+        QTimer::singleShot(0, b, &QAbstractButton::click);
+        return;
+      }
+    }
+    if (*tries == 100) { QStringList l; for (auto* b : w->findChildren<QAbstractButton*>()) l << b->text(); say("note    a dialog without \"" + button + "\": " + w->windowTitle() + " [" + l.join("|") + "]"); shot(w, "unexpected_" + QString::number(m_checks)); }
+  });
+  t->start();
+}
+bool UiTest::install(const QString& zip, const QString& name)
+{
+  auto* mod = m_o->installMod(m_zips + "/" + zip, name);
+  wait(300);
+  return mod != nullptr;
+}
+
+void UiTest::run()
+{
+  // a dialog nobody expects must not hold the test up for ever
+  QTimer::singleShot(150000, this, [this] {
+    if (auto* w = QApplication::activeModalWidget()) { shot(w, "stuck"); say("STUCK at " + w->windowTitle()); }
+    say(QString("time is up: %1 checks, %2 failed").arg(m_checks).arg(m_failed)); m_out.close(); TerminateProcess(GetCurrentProcess(), 5);
+  });
+  m_game = m_o->managedGame()->gameDirectory().absolutePath();
+  const QString mods = m_o->modsPath();
+  auto* list = m_o->modList();
+  auto exists = [&](const QString& f) { return QFileInfo::exists(f); };
+
+  say("game: " + m_o->managedGame()->gameName() + " in " + m_game + ", version " + m_o->managedGame()->gameVersion());
+  auto* tabs = m_window->findChild<QTabWidget*>("tabWidget");
+  QStringList names; for (int i = 0; i < tabs->count(); ++i) names << tabs->tabText(i);
+  say("tabs: " + names.join(", "));
+  check(names.value(0) == "BLSE" && !names.contains("Plugins"), "the BLSE tab replaces the Plugins tab");
+  auto* tree = m_window->findChild<QTreeWidget*>("blseOrder");
+  check(tree != nullptr, "the BLSE list is there");
+  const QString first = text(m_game + "/Bin/loader/blse/mods/loadorder.txt");
+  check(first == text(m_zips + "/loadorder_start.txt"), "starting changes nothing in loadorder.txt");
+  shot(m_window, "1_start");
+
+  // ---- take over the mods in the game folder
+  auto* adopt = [&]() -> QPushButton* { for (auto* b : m_window->findChildren<QPushButton*>()) if (b->text().startsWith("Take over")) return b; return nullptr; }();
+  check(adopt && adopt->isVisible(), "offers to take over the mods in the game folder");
+  answer("Take over", "2_take_over");
+  if (adopt) adopt->click();
+  until([&] { return list->state("Old Friend").testFlag(IModList::STATE_ACTIVE); });
+  wait(700);
+  check(list->state("Old Friend").testFlag(IModList::STATE_ACTIVE), "a mod that was on is on");
+  check(list->allMods().contains("sleeper") && !list->state("sleeper").testFlag(IModList::STATE_ACTIVE), "a mod that was off is off");
+  check(!exists(m_game + "/Bin/loader/blse/mods/old_friend"), "the original left the game folder");
+  check(text(mods + "/Old Friend/Bin/loader/blse/mods/old_friend/old_friend.ini").contains("volume = 7"), "its settings came along");
+  check(text(m_game + "/Bin/loader/blse/mods/loadorder.txt") == first, "loadorder.txt is still the same");
+
+  // ---- install the real mods
+  struct Z { const char* zip; const char* name; const char* file; };
+  for (auto& z : {Z{"BLSE-0.8.4.zip", "BLSE", "Bin/loader/blse.vtm"}, Z{"EngineFixes-1.4.1.zip", "Engine Fixes", "Bin/loader/blse/mods/engine_fixes/mod.ini"},
+                  Z{"MemoryLimitExpansion-1.3.zip", "Memory Limit Expansion", "Bin/shaderapiempty.dll"}, Z{"GiltUI-1.1.zip", "GiltUI", "Bin/loader/blse/mods/giltui/mod.ini"},
+                  Z{"DeadWeight-0.8.7.zip", "Dead Weight", "Bin/loader/blse/mods/jolt_ragdolls/mod.ini"}, Z{"AuspexAudio-1.0.1.zip", "Auspex Audio", "Bin/loader/blse/mods/auspex_audio/mod.ini"},
+                  Z{"Interactive_Lockpicking-1.1.zip", "Interactive Lockpicking", "Bin/loader/blse/mods/interactive_lockpicking/mod.ini"}}) {
+    const bool ok = install(z.zip, z.name);
+    check(ok && exists(mods + "/" + z.name + "/" + z.file), QString("installs %1 (%2)").arg(z.zip, z.file));
+    if (auto* m = list->getMod(z.name)) say("        version " + m->version().displayString() + ", author " + m->author() + ", layout ok: " + (list->state(z.name).testFlag(IModList::STATE_VALID) ? "yes" : "NO"));
+  }
+  check(install("skin_a.zip", "Skin A") && install("skin_b.zip", "Skin B"), "installs two BLSE mods with the same game file");
+  answer("Unofficial_Patch", "3_where");
+  check(install("loose.zip", "Loose Files") && exists(mods + "/Loose Files/Unofficial_Patch/materials/test/skin.vmt"), "asks where loose game files belong");
+  check(install("two_mods.zip", "Two Mods") && exists(mods + "/Two Mods/Bin/loader/blse/mods/pack_one/mod.ini") && exists(mods + "/Two Mods/Bin/loader/blse/mods/pack_two/mod.ini"), "installs a download with two BLSE mods");
+  check(install("needy.zip", "Needy"), "installs a mod with requirements");
+
+  // many installs in a row: finds what only goes wrong now and then
+  for (int i = 0, n = qEnvironmentVariableIntValue("BMO_TEST_LOOP"); i < n; ++i) {
+    const QString name = "Loop " + QString::number(i % 5);
+    if (i >= 5) answer("Replace");
+    if (!install(i % 2 ? "GiltUI-1.1.zip" : "EngineFixes-1.5.zip", name)) say("install failed");
+    if (i % 3 == 0) list->setActive(name, true);
+    say("loop " + QString::number(i));
+    if (i == n - 1) { say("loop done"); waitForCrash(); g_quitWanted = true; TerminateProcess(GetCurrentProcess(), 0); }
+  }
+
+  const QStringList all = {"BLSE", "Engine Fixes", "Memory Limit Expansion", "GiltUI", "Dead Weight", "Auspex Audio", "Interactive Lockpicking", "Skin A", "Skin B", "Loose Files", "Two Mods", "Needy"};
+  list->setActive(all, true);
+  wait(1500);
+  say("order: " + order().join(" "));
+  check(order().join(" ").endsWith("engine_fixes giltui jolt_ragdolls auspex_audio interactive_lockpicking skin_a skin_b pack_one pack_two needy"), "ticking mods switches them on in loadorder.txt, in the order of the list");
+  check(text(m_game + "/Bin/loader/blse/mods/loadorder.txt").startsWith("# my own notes"), "comments are still there");
+  check(order().contains("-gone_mod"), "the line of a mod that is not installed is still there");
+
+  // ---- conflicts
+  auto* view = m_window->findChild<QAbstractItemView*>("modList");
+  auto conflict = [&](const QString& mod) {
+    auto* m = view->model();
+    for (int r = 0; r < m->rowCount(); ++r) if (m->index(r, 0).data().toString() == mod) return m->index(r, 1).data(Qt::ToolTipRole).toString().remove(QRegularExpression("<[^>]*>")).simplified();
+    return QString("(not in the list)");
+  };
+  for (auto* m : {"Skin A", "Skin B", "Loose Files", "GiltUI"}) say(QString("conflict %1: %2").arg(m, conflict(m)));
+  check(conflict("Skin A").contains("Mixed") || conflict("Skin A").contains("Overwritten"), "Skin A shows its conflict");
+  check(conflict("Skin B").contains("Overwrites"), "Skin B wins");
+  shot(m_window, "4_mods");
+
+  // ---- drag in the mod list
+  list->setPriority("Skin B", list->priority("Skin A"));
+  m_o->refresh();
+  wait(1500);
+  check(order().indexOf("skin_b") < order().indexOf("skin_a"), "moving a mod moves its line");
+  check(conflict("Skin A").contains("Overwrites"), "now Skin A wins");
+
+  // ---- somebody else changes the file (BLSE, Creation Kit, Notepad)
+  {
+    QString t = text(m_game + "/Bin/loader/blse/mods/loadorder.txt");
+    t.replace("\r\ngiltui\r\n", "\r\n").replace("\r\npack_one\r\n", "\r\n-pack_one\r\n").replace("\r\nauspex_audio\r\n", "\r\n-auspex_audio\r\n").replace("\r\nengine_fixes\r\n", "\r\n-engine_fixes # testing\r\n");
+    t += "giltui\r\n";
+    QFile f(m_game + "/Bin/loader/blse/mods/loadorder.txt"); (void)f.open(QIODevice::WriteOnly); f.write(t.toUtf8()); f.close();
+    until([&] { return !list->state("Auspex Audio").testFlag(IModList::STATE_ACTIVE); });
+    wait(1500);
+    check(!list->state("Auspex Audio").testFlag(IModList::STATE_ACTIVE), "'-auspex_audio' in the file unticks the mod");
+    check(list->state("Engine Fixes").testFlag(IModList::STATE_ACTIVE), "'-engine_fixes' keeps the mod on, its .vtm is not BLSE's");
+    check(list->state("Two Mods").testFlag(IModList::STATE_ACTIVE), "one of two folders off keeps the mod on");
+    int highest = 0; for (auto& m : all) if (m != "GiltUI" && m != "Memory Limit Expansion" && m != "BLSE" && m != "Loose Files") highest = std::max(highest, list->priority(m));
+    check(list->priority("GiltUI") > highest, "GiltUI moved behind the others in the mod list");
+    check(text(m_game + "/Bin/loader/blse/mods/loadorder.txt") == t, "the file stays exactly as it was edited");
+    if (text(m_game + "/Bin/loader/blse/mods/loadorder.txt") != t) say(text(m_game + "/Bin/loader/blse/mods/loadorder.txt") + "\n---\n" + t);
+  }
+
+  // ---- the BLSE tab
+  auto row = [&](const QString& folder) -> QTreeWidgetItem* { for (int i = 0; i < tree->topLevelItemCount(); ++i) if (tree->topLevelItem(i)->data(0, Qt::UserRole).toString() == folder) return tree->topLevelItem(i); return nullptr; };
+  check(row("needy") && row("needy")->text(3).contains("not_there"), "the tab names the missing requirement");
+  if (row("engine_fixes")) row("engine_fixes")->setCheckState(0, Qt::Checked);
+  wait(1200);
+  check(order().contains("engine_fixes"), "ticking a folder in the tab writes the file");
+  if (row("skin_a")) { auto* i = tree->takeTopLevelItem(tree->indexOfTopLevelItem(row("skin_a"))); tree->insertTopLevelItem(0, i); QMetaObject::invokeMethod(tree, "orderChanged"); }
+  wait(1500);
+  check(order().value(0) == "skin_a", "dragging in the tab writes the file");
+  check(list->priority("Skin A") < list->priority("Old Friend"), "and moves the mod in the list");
+  shot(m_window, "5_after");
+
+  // ---- update mods: the player's settings stay
+  {
+    // the game made this one, the download has none
+    const QString ini = mods + "/GiltUI/Bin/loader/blse/mods/giltui/giltui.ini";
+    auto write = [](const QString& file, const QString& t) { QFile f(file); (void)f.open(QIODevice::WriteOnly); f.write(t.toUtf8()); };
+    write(ini, "[giltui]\r\nscale = 1.25\r\n");
+    answer("Replace", "6_replace");
+    check(install("GiltUI-1.2.zip", "GiltUI"), "installs a new version over the old one");
+    check(text(ini).contains("scale = 1.25"), "settings the game wrote are kept");
+    check(text(mods + "/GiltUI/Bin/loader/blse/mods/giltui/mod.ini").contains("1.2"), "the new version is there");
+
+    const QString ef = mods + "/Engine Fixes/Bin/loader/blse/mods/engine_fixes/engine_fixes.ini";
+    QString t = text(ef);
+    const auto m = QRegularExpression("(?m)^(\\w+)\\s*=\\s*1\\b").match(t);
+    check(m.hasMatch(), "engine_fixes.ini has a switch: " + m.captured());
+    const int keys = int(t.count('=')); t.replace(m.capturedEnd() - 1, 1, "0"); write(ef, t);
+    answer("Replace");
+    check(install("EngineFixes-1.5.zip", "Engine Fixes"), "installs Engine Fixes 1.5 over 1.4.1");
+    const QString after = text(ef);
+    check(QRegularExpression("(?m)^" + m.captured(1) + "\\s*=\\s*0\\b").match(after).hasMatch(), "the changed setting is kept");
+    check(after.count('=') > keys, "the new version's settings are there");
+    wait(800);
+    for (auto* n : {"GiltUI", "Engine Fixes"}) if (auto* mod = list->getMod(n)) say(QString("        %1 version %2").arg(n, mod->version().displayString()));
+  }
+
+  // ---- warnings
+  auto* game = dynamic_cast<const IPluginDiagnose*>(m_o->managedGame());
+  if (game) for (auto k : game->activeProblems()) say("warning: " + game->shortDescription(k) + " | " + QString(game->fullDescription(k)).remove(QRegularExpression("<[^>]*>")).simplified());
+
+  // ---- a mod with new items goes off
+  answer("Leave it off", "7_items");
+  list->setActive("Two Mods", false);
+  wait(1500);
+  check(order().contains("-pack_one") && order().contains("-pack_two"), "switching a mod off writes '-' before all its folders");
+
+  // ---- every tab once, and the conflicts of one mod
+  for (int i = 0; i < tabs->count(); ++i) { tabs->setCurrentIndex(i); wait(700); shot(m_window, "8_tab_" + tabs->tabText(i).toLower()); }
+  tabs->setCurrentIndex(0);
+  QTimer::singleShot(1500, this, [this] {
+    if (auto* d = QApplication::activeModalWidget()) { for (auto* t : d->findChildren<QTabWidget*>()) for (int i = 0; i < t->count(); ++i) if (t->tabText(i).contains("Conflicts")) t->setCurrentIndex(i); wait(400); shot(d, "9_conflicts"); d->close(); }
+    else say("note    the mod dialog did not open");
+  });
+  if (row("skin_a")) emit tree->itemDoubleClicked(row("skin_a"), 0);
+  wait(2500);
+
+  say(QString("%1 checks, %2 failed").arg(m_checks).arg(m_failed));
+  m_out.close();
+  g_quitWanted = true;
+  m_window->close();
+  QTimer::singleShot(8000, qApp, [] { TerminateProcess(GetCurrentProcess(), 6); });
+}

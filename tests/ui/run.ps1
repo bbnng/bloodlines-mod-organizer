@@ -1,0 +1,51 @@
+# Runs the finished program with the test plugin against a made-up game, on a hidden desktop.
+# Nothing of the real game is touched. Results: O:\test\results
+# -T another folder: several runs side by side (make the downloads with one normal run first)
+param([int]$Seconds=170,[string]$T='O:\test')
+$ErrorActionPreference='Stop'; $app="$T\app"; $g="$T\game"; $z='O:\test\zips'; $r="$T\results"
+$P=$env:BMO_TEST_MODS
+if(Get-Process BloodlinesModOrganizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app\*" }){ 'the program is running; nothing done'; exit 3 }
+foreach($d in $g,$r,"$app\mods","$app\profiles","$app\overwrite","$app\downloads"){ if(Test-Path $d){ Remove-Item $d -Recurse -Force } }
+New-Item -ItemType Directory -Force $g,$r,$z,$app | Out-Null
+robocopy O:\app $app /E /NFL /NDL /NJH /NJS /NP /XO | Out-Null
+Copy-Item O:\build\uitest\bmo_uitest.dll "$app\plugins\" -Force
+# the game
+function W($f,$t){ New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f,$t) }
+W "$g\Vampire.exe" 'not a program'; W "$g\Vampire\cfg\config.cfg" ''; W "$g\Vampire\materials\test\skin.vmt" 'game'
+W "$g\Unofficial_Patch\gameinfo.txt" 'Hint "Unofficial Patch 12.0: Bug Fixes and Restored Content."'; W "$g\Unofficial_Patch\cfg\config.cfg" "volume `"1`"`r`n"
+W "$g\Unofficial_Patch\save\quick.sav" 'x'; W "$g\Unofficial_Patch\materials\test\skin.vmt" 'patch'
+foreach($v in 'ant2684-fixes-adjustments','wesp-fixes','vtmb-tweaks'){ W "$g\Bin\loader\$v.vtm" 'x' }
+$m="$g\Bin\loader\blse\mods"
+W "$m\old_friend\mod.ini" "[mod]`r`nname = Old Friend`r`nversion = 2.1`r`nauthor = Somebody`r`n"; W "$m\old_friend\old_friend.ini" "[x]`r`nvolume = 7`r`n"; W "$m\old_friend\blse\scripts\old.py" ''
+W "$m\sleeper\blse\scripts\s.py" ''
+$lo="# my own notes`r`n`r`nold_friend # the first one`r`n-sleeper`r`n# below: later`r`n-gone_mod`r`n"; W "$m\loadorder.txt" $lo; if(!(Test-Path "$z\loadorder_start.txt")){ W "$z\loadorder_start.txt" $lo }
+# downloads
+foreach($f in "BLSE (clean repo)\build\release\BLSE-0.8.4.zip","Engine Fixes CLEAN\dist\EngineFixes-1.4.1.zip","Engine Fixes CLEAN\dist\EngineFixes-1.5.zip","Memory Limit Expansion CLEAN\dist\MemoryLimitExpansion-1.3.zip","BloodUI\Clean\dist\GiltUI-1.1.zip","BloodUI\Clean\dist\GiltUI-1.2.zip","Jolt Physics\Release\dist\DeadWeight-0.8.7.zip","Sound Engine\Release\dist\AuspexAudio-1.0.1.zip","Interactive Lockpicking RELEASE\dist\Interactive_Lockpicking-1.1.zip"){ if(!(Test-Path "$z\$(Split-Path $f -Leaf)")){ Copy-Item "$P\$f" $z } }
+function Zip($name,$files){ $s="$T\pack"; if(Test-Path $s){ Remove-Item $s -Recurse -Force }; foreach($k in $files.Keys){ W "$s\$k" $files[$k] }; if(Test-Path "$z\$name"){ Remove-Item "$z\$name" }; Compress-Archive "$s\*" "$z\$name"; Remove-Item $s -Recurse -Force }
+if(!(Test-Path "$z\needy.zip")){
+ Zip 'skin_a.zip' @{'skin_a\mod.ini'="[mod]`r`nname = Skin A`r`n";'skin_a\materials\test\skin.vmt'='a';'readme.txt'='a'}
+ Zip 'skin_b.zip' @{'skin_b\mod.ini'="[mod]`r`nname = Skin B`r`n";'skin_b\materials\test\skin.vmt'='b';'readme.txt'='b'}
+ Zip 'loose.zip' @{'materials\test\skin.vmt'='loose';'readme.txt'='l'}
+ Zip 'two_mods.zip' @{'pack_one\mod.ini'="[mod]`r`nname = Pack One`r`nversion = 1.0`r`n";'pack_one\blse\items.txt'='x';'pack_two\mod.ini'="[mod]`r`nname = Pack Two`r`n";'pack_two\blse\scripts\t.py'=''}
+ Zip 'needy.zip' @{'needy\mod.ini'="[mod]`r`nname = Needy`r`nversion = 0.1`r`nrequires = not_there >= 2.0, engine_fixes`r`n";'needy\blse\scripts\n.py'=''}
+}
+W "$app\portable.txt" ''
+W "$app\ModOrganizer.ini" "[General]`r`ngameName=Vampire: The Masquerade - Bloodlines`r`ngamePath=@ByteArray($($g -replace '\\','\\'))`r`nselected_profile=@ByteArray(Default)`r`nfirst_start=true`r`n"
+Add-Type @"
+using System;using System.Runtime.InteropServices;
+public static class HD {
+ [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] public struct SI{public int cb;public string r1;public string desk;public string title;public int x,y,xs,ys,xc,yc,fill,flags;public short show,r2;public IntPtr r3,i,o,e;}
+ [StructLayout(LayoutKind.Sequential)] public struct PI{public IntPtr p,t;public int pid,tid;}
+ [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr CreateDesktopW(string n,IntPtr a,IntPtr b,int f,uint acc,IntPtr sa);
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern bool CreateProcessW(string a,string c,IntPtr pa,IntPtr ta,bool inh,uint f,IntPtr env,string dir,ref SI si,out PI pi);
+ static IntPtr desk;
+ public static int Start(string cmd,string dir){ if(desk==IntPtr.Zero) desk=CreateDesktopW("bmouitest"+System.Diagnostics.Process.GetCurrentProcess().Id,IntPtr.Zero,IntPtr.Zero,0,0x10000000,IntPtr.Zero); SI s=new SI(); s.cb=Marshal.SizeOf(typeof(SI)); s.desk="bmouitest"+System.Diagnostics.Process.GetCurrentProcess().Id; PI p; if(!CreateProcessW(null,cmd,IntPtr.Zero,IntPtr.Zero,false,0,IntPtr.Zero,dir,ref s,out p)) throw new Exception("start "+Marshal.GetLastWin32Error()); return p.pid; }
+}
+"@
+$env:BMO_TEST_ZIPS=($z -replace '\\','/'); $env:BMO_TEST_RESULTS=($r -replace '\\','/')
+$t0=Get-Date; $p=Get-Process -Id ([HD]::Start("`"$app\BloodlinesModOrganizer.exe`" --multiple",$app)); $null=$p.Handle
+while(!$p.HasExited -and ((Get-Date)-$t0).TotalSeconds -lt $Seconds){ Start-Sleep -Milliseconds 300 }
+"ended: $($p.HasExited), code $(if($p.HasExited){$p.ExitCode}), after $([int]((Get-Date)-$t0).TotalSeconds) s"
+if(!$p.HasExited){ $p.Kill() }
+if(Test-Path "$r\crash.txt"){ 'CRASHED:'; Get-Content "$r\crash.txt" }
+if(Test-Path "$r\result.txt"){ Get-Content "$r\result.txt" -Encoding utf8 }

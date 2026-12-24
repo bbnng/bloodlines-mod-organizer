@@ -19,6 +19,7 @@ public:
 
 private:
   void run();
+  void ownSaves();  // run.ps1 -Saves
   void check(bool ok, const QString& what);
   void say(const QString& line);
   void wait(int ms);

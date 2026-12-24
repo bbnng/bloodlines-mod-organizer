@@ -204,9 +204,11 @@ static void real(const QString& vtm)
   if (QFileInfo::exists(vtm)) std::printf("blse.vtm version: \"%s\"\n", qPrintable(blseVersion(vtm)));
 }
 
+#include "vtmbsaves_test.h"
+
 int main(int argc, char** argv)
 {
-  versions(); manifest(); loadOrder(); sync(); requirements(); files(); downloads(); settings(); start(); inside();
+  versions(); manifest(); loadOrder(); sync(); requirements(); files(); downloads(); settings(); start(); inside(); saves();
   if (argc > 1) real(QString::fromLocal8Bit(argv[1]));
   std::printf("%d checks, %d failed\n", checks, failed);
   return failed != 0;

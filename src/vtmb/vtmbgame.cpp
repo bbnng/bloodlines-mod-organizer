@@ -1,13 +1,20 @@
 #include "vtmbgame.h"
+#include "vtmbsaves.h"
 
+#include <QApplication>
 #include <QDirIterator>
 #include <QFileIconProvider>
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QTimer>
+#include <Windows.h>
+#include <TlHelp32.h>
+#include <filesystem>
 #include <uibase/executableinfo.h>
 #include <uibase/game_features/igamefeatures.h>
+#include <uibase/game_features/localsavegames.h>
 #include <uibase/game_features/moddatachecker.h>
 #include <uibase/game_features/moddatacontent.h>
 #include <uibase/ifiletree.h>
@@ -172,7 +179,7 @@ namespace
     QString getFilepath() const override { return m_file.absoluteFilePath(); }
     QDateTime getCreationTime() const override { return m_file.lastModified(); }
     QString getName() const override { return m_file.completeBaseName(); }
-    QString getSaveGroupIdentifier() const override { return {}; }
+    QString getSaveGroupIdentifier() const override { return QObject::tr("All saves"); }
     QStringList allFiles() const override
     {
       // the picture shown in the game's load menu lies beside the save
@@ -188,6 +195,23 @@ namespace
 
   private:
     QFileInfo m_file;
+  };
+
+  // Switches on Mod Organizer's options for saves of a profile. The folders themselves
+  // come from Game::mappings(), which has to hide the normal saves as well.
+  class OwnSaves : public LocalSavegames
+  {
+  public:
+    explicit OwnSaves(Game* game) : m_game(game) {}
+    MappingType mappings(const QDir&) const override { return {}; }
+    bool prepareProfile(IProfile* profile) override
+    {
+      m_game->profileChosen(profile);
+      return true;  // the list of saves has to be read again
+    }
+
+  private:
+    Game* m_game;
   };
 
   QString registryPath(const QString& key, const QString& value)
@@ -211,6 +235,7 @@ bool Game::init(IOrganizer* organizer)
 
   organizer->gameFeatures()->registerFeature(this, std::make_shared<DataChecker>(), 0, true);
   organizer->gameFeatures()->registerFeature(this, std::make_shared<DataContent>(), 0, true);
+  organizer->gameFeatures()->registerFeature(this, std::make_shared<OwnSaves>(this), 0, true);
 
   auto* mods = organizer->modList();
   mods->onModStateChanged([this](auto&& changes) {
@@ -231,7 +256,7 @@ bool Game::init(IOrganizer* organizer)
   });
   organizer->onAboutToRun([this](const QString&) {
     m_sync->writeOrder();
-    return true;
+    return prepareSaves();
   });
   organizer->onFinishedRun([this](const QString&, unsigned int) {
     afterRun();
@@ -239,6 +264,15 @@ bool Game::init(IOrganizer* organizer)
   organizer->onUserInterfaceInitialized([this](QMainWindow* window) {
     m_window = window;
     m_sync->start();
+    if (!gameRunning()) {
+      // the program was gone before the game ended
+      for (const auto& s : saves({})) {
+        for (const QString& f : recoverSaves(s.normal, s.copy)) {
+          log::warn("the save {} is back, it changed while Bloodlines Mod Organizer was closed",
+                    s.normal + "/" + f);
+        }
+      }
+    }
   });
   connect(m_sync, &Sync::changed, this, &Game::lookForProblems);
   return true;
@@ -404,23 +438,48 @@ MappingType Game::mappings() const
 {
   MappingType m;
 
+  // Nothing can be linked into a folder the file system does not know: it looks for the
+  // rest of the path in the overwrite folder, not in the game. It knows Unofficial_Patch
+  // only when an active mod has files for it, so an empty folder introduces it first.
+  const QString empty = m_organizer->basePath() + "/empty";
+  const auto introduce = [&](const QString& folder) {
+    if (QDir().mkpath(empty)) {
+      m.push_back({empty, folder, true, false});
+    }
+  };
+  for (const QString& dir : playerFolders()) {
+    if (dir.endsWith("/save")) {
+      introduce(m_path + "/" + dir.section('/', 0, 0));
+    }
+  }
+
   // what the player makes belongs to the game: without this, new saves would go to the
   // overwrite folder, and the game started on its own would not know them
+  const auto profile = m_organizer->profile();
+  const bool ownSaves = profile && profile->localSavesEnabled();
   for (const QString& dir : playerFolders()) {
-    if (QDir().mkpath(m_path + "/" + dir)) {
+    if ((!ownSaves || !dir.endsWith("/save")) && QDir().mkpath(m_path + "/" + dir)) {
       m.push_back({m_path + "/" + dir, m_path + "/" + dir, true, true});
     }
   }
 
-  // settings of the profile instead of the game's
-  const auto profile = m_organizer->profile();
-  if (profile && profile->localSettingsEnabled()) {
-    // A single file can only be linked into a folder the file system knows. When a mod
-    // brings files for Unofficial_Patch but none for cfg, it does not: an empty folder helps.
-    const QString cfg = profile->absolutePath() + "/cfg";
-    if (QDir().mkpath(cfg)) {
-      m.push_back({cfg, documentsDirectory().absolutePath(), true, false});
+  // The profile's saves instead of the normal ones. A normal save is hidden by linking its
+  // name to a file of the profile that does not exist (yet): the game does not see it, and
+  // when it makes a save with this name, that one belongs to the profile.
+  if (ownSaves) {
+    for (const auto& s : saves(profile->absolutePath())) {
+      if (QDir().mkpath(s.own) && QDir().mkpath(s.normal)) {
+        m.push_back({s.own, s.normal, true, true});
+        for (const QString& f : namesToHide(s.normal, s.own)) {
+          m.push_back({s.own + "/" + f, s.normal + "/" + f, false, false});
+        }
+      }
     }
+  }
+
+  // settings of the profile instead of the game's
+  if (profile && profile->localSettingsEnabled()) {
+    introduce(documentsDirectory().absolutePath());
     for (const QString& f : iniFiles()) {
       m.push_back({profile->absolutePath() + "/" + f, documentsDirectory().absoluteFilePath(f),
                    false, false});
@@ -539,6 +598,156 @@ void Game::modsSwitched(const std::map<QString, IModList::ModStates>& mods)
 }
 
 // What the game wrote while it ran and had no place in a mod or the game folder.
+std::vector<Game::Saves> Game::saves(const QString& profileFolder) const
+{
+  std::vector<Saves> all;
+  for (const QString& dir : playerFolders()) {
+    if (dir.endsWith("/save")) {
+      const QString folder = dir.section('/', 0, 0);
+      const QString normal = m_path + "/" + dir;
+      const bool main      = QDir(normal) == savesDirectory();
+      all.push_back({normal, m_organizer->basePath() + "/copy of the normal saves/" + folder,
+                     profileFolder + "/saves" + (main ? QString() : "/" + folder)});
+    }
+  }
+  return all;
+}
+
+void Game::profileChosen(IProfile* profile)
+{
+  // later when the program is still starting, the game's start asks as well
+  if (profile && m_window && m_window->isVisible()) {
+    askForSaves(profile);
+  }
+}
+
+bool Game::askForSaves(IProfile* profile)
+{
+  QSettings settings(profile->absolutePath() + "/settings.ini", QSettings::IniFormat);
+  const QString asked = "own_saves_begun";
+  if (!profile->localSavesEnabled()) {
+    settings.remove(asked);
+    return true;
+  }
+  if (settings.value(asked).toBool()) {
+    return true;
+  }
+
+  const QString own = profile->absolutePath() + "/saves";
+  const int count   = int(listSaves(savesDirectory()).size());
+  if (count > 0 && listSaves(QDir(own)).empty()) {
+    QMessageBox box(QMessageBox::Question, tr("Saves of this profile"),
+                    tr("The profile \"%1\" has its own saves, and there are none yet.\n\n"
+                       "Do you want to begin with a copy of your %n normal save(s)?", "", count)
+                        .arg(profile->name()),
+                    QMessageBox::NoButton,
+                    QApplication::activeModalWidget() ? QApplication::activeModalWidget()
+                                                      : m_window);
+    box.setTextFormat(Qt::PlainText);
+    box.setInformativeText(
+        tr("Your normal saves stay as they are either way. You can also copy saves later: "
+           "Profiles, \"Transfer Saves\"."));
+    auto* copy  = box.addButton(tr("Copy my saves"), QMessageBox::AcceptRole);
+    auto* empty = box.addButton(tr("Begin without saves"), QMessageBox::AcceptRole);
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(copy);
+    box.exec();
+    if (box.clickedButton() != copy && box.clickedButton() != empty) {
+      return false;
+    }
+    if (box.clickedButton() == copy) {
+      for (const auto& s : saves(profile->absolutePath())) {
+        copySaves(s.normal, s.own);
+        if (const auto missing = namesToHide(s.normal, s.own); !missing.isEmpty()) {
+          QMessageBox::warning(m_window, tr("Saves of this profile"),
+                               tr("%n save(s) could not be copied. Is the disk full?", "",
+                                  int(missing.size())));
+          return false;
+        }
+      }
+    }
+  }
+  settings.setValue(asked, true);
+  return true;
+}
+
+bool Game::prepareSaves()
+{
+  if (gameRunning()) {
+    return true;  // a second program beside the game: nothing may change now
+  }
+  settleSaves();  // a start that failed
+
+  const auto profile = m_organizer->profile();
+  if (!profile || !profile->localSavesEnabled()) {
+    return true;
+  }
+  if (!askForSaves(profile.get())) {
+    return false;
+  }
+  for (const auto& s : saves(profile->absolutePath())) {
+    if (!protectSaves(s.normal, s.copy)) {
+      QMessageBox::warning(
+          m_window, tr("The game was not started"),
+          tr("This profile has its own saves. Before the game starts, your normal saves are "
+             "copied so that nothing can happen to them. This did not work. Is the disk "
+             "full?\n\n%1")
+              .arg(QDir::toNativeSeparators(s.copy)));
+      return false;
+    }
+    m_running.push_back(s);
+  }
+  return true;
+}
+
+void Game::settleSaves()
+{
+  if (m_running.empty()) {
+    return;
+  }
+  if (gameRunning()) {
+    // the player clicked "Unlock" and plays on
+    QTimer::singleShot(3000, this, &Game::settleSaves);
+    return;
+  }
+  for (const auto& s : m_running) {
+    for (const QString& f : vtmb::settleSaves(s.normal, s.copy, s.own)) {
+      log::info("the normal save {} changed in the game and was put back, the new one is in {}",
+                f, s.own);
+    }
+  }
+  m_running.clear();
+}
+
+bool Game::gameRunning() const
+{
+  const HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (all == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  bool found        = false;
+  PROCESSENTRY32W p = {sizeof(p)};
+  for (BOOL more = Process32FirstW(all, &p); more && !found; more = Process32NextW(all, &p)) {
+    if (_wcsicmp(p.szExeFile, L"Vampire.exe") != 0) {
+      continue;
+    }
+    found = true;  // when in doubt it is this one
+    if (HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, p.th32ProcessID)) {
+      wchar_t path[1024];
+      DWORD size = 1024;
+      if (QueryFullProcessImageNameW(h, 0, path, &size)) {
+        std::error_code e;
+        found = std::filesystem::equivalent(
+                    path, gameDirectory().filePath(binaryName()).toStdWString(), e) ||
+                e;
+      }
+      CloseHandle(h);
+    }
+  }
+  CloseHandle(all);
+  return found;
+}
+
 void Game::afterRun()
 {
   const QString over = m_organizer->overwritePath();
@@ -571,12 +780,20 @@ void Game::afterRun()
 
   // saves and screenshots, if any came here all the same
   for (const QString& dir : playerFolders()) {
+    QString to = m_path + "/" + dir;
+    for (const auto& s : m_running) {
+      if (s.normal == to) {
+        to = s.own;
+        break;
+      }
+    }
     for (const auto& f : QDir(over + "/" + dir).entryInfoList(QDir::Files)) {
-      if (!move(f.absoluteFilePath(), m_path + "/" + dir + "/" + f.fileName())) {
-        log::error("{} could not be moved to the game folder", f.absoluteFilePath());
+      if (!move(f.absoluteFilePath(), to + "/" + f.fileName())) {
+        log::error("{} could not be moved to {}", f.absoluteFilePath(), to);
       }
     }
   }
+  settleSaves();
 
   // settings a mod wrote for the first time go to the mod they belong to
   const auto list = m_organizer->modList();

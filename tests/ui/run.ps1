@@ -1,11 +1,12 @@
 # Runs the finished program with the test plugin against a made-up game, on a hidden desktop.
 # Nothing of the real game is touched. Results: O:\test\results
+# -Saves: only the saves of a profile
 # -T another folder: several runs side by side (make the downloads with one normal run first)
-param([int]$Seconds=170,[string]$T='O:\test')
+param([int]$Seconds=170,[string]$T='O:\test',[switch]$Saves)
 $ErrorActionPreference='Stop'; $app="$T\app"; $g="$T\game"; $z='O:\test\zips'; $r="$T\results"
 $P=$env:BMO_TEST_MODS
 if(Get-Process BloodlinesModOrganizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app\*" }){ 'the program is running; nothing done'; exit 3 }
-foreach($d in $g,$r,"$app\mods","$app\profiles","$app\overwrite","$app\downloads"){ if(Test-Path $d){ Remove-Item $d -Recurse -Force } }
+foreach($d in $g,$r,"$app\mods","$app\profiles","$app\overwrite","$app\downloads","$app\logs","$app\copy of the normal saves"){ if(Test-Path $d){ Remove-Item $d -Recurse -Force } }
 New-Item -ItemType Directory -Force $g,$r,$z,$app | Out-Null
 robocopy O:\build\stage $app /E /NFL /NDL /NJH /NJS /NP /XO | Out-Null
 Copy-Item O:\build\uitest\bmo_uitest.dll "$app\plugins\" -Force
@@ -19,6 +20,7 @@ $m="$g\Bin\loader\blse\mods"
 W "$m\old_friend\mod.ini" "[mod]`r`nname = Old Friend`r`nversion = 2.1`r`nauthor = Somebody`r`n"; W "$m\old_friend\old_friend.ini" "[x]`r`nvolume = 7`r`n"; W "$m\old_friend\blse\scripts\old.py" ''
 W "$m\sleeper\blse\scripts\s.py" ''
 $lo="# my own notes`r`n`r`nold_friend # the first one`r`n-sleeper`r`n# below: later`r`n-gone_mod`r`n"; W "$m\loadorder.txt" $lo; if(!(Test-Path "$z\loadorder_start.txt")){ W "$z\loadorder_start.txt" $lo }
+if($Saves){ foreach($f in 'gone.sav','hidden.sav','quick.tga'){ W "$g\Unofficial_Patch\save\$f" "normal $f" }; $env:BMO_TEST_SAVES='1' } else { Remove-Item Env:BMO_TEST_SAVES -ErrorAction SilentlyContinue }
 # downloads
 foreach($f in "BLSE (clean repo)\build\release\BLSE-0.8.4.zip","Engine Fixes CLEAN\dist\EngineFixes-1.4.1.zip","Engine Fixes CLEAN\dist\EngineFixes-1.5.zip","Memory Limit Expansion CLEAN\dist\MemoryLimitExpansion-1.3.zip","BloodUI\Clean\dist\GiltUI-1.1.zip","BloodUI\Clean\dist\GiltUI-1.2.zip","Jolt Physics\Release\dist\DeadWeight-0.8.7.zip","Sound Engine\Release\dist\AuspexAudio-1.0.1.zip","Interactive Lockpicking RELEASE\dist\Interactive_Lockpicking-1.1.zip"){ if(!(Test-Path "$z\$(Split-Path $f -Leaf)")){ Copy-Item "$P\$f" $z } }
 function Zip($name,$files){ $s="$T\pack"; if(Test-Path $s){ Remove-Item $s -Recurse -Force }; foreach($k in $files.Keys){ W "$s\$k" $files[$k] }; if(Test-Path "$z\$name"){ Remove-Item "$z\$name" }; Compress-Archive "$s\*" "$z\$name"; Remove-Item $s -Recurse -Force }
@@ -30,7 +32,7 @@ if(!(Test-Path "$z\needy.zip")){
  Zip 'needy.zip' @{'needy\mod.ini'="[mod]`r`nname = Needy`r`nversion = 0.1`r`nrequires = not_there >= 2.0, engine_fixes`r`n";'needy\blse\scripts\n.py'=''}
 }
 W "$app\portable.txt" ''
-W "$app\ModOrganizer.ini" "[General]`r`ngameName=Vampire: The Masquerade - Bloodlines`r`ngamePath=@ByteArray($($g -replace '\\','\\'))`r`nselected_profile=@ByteArray(Default)`r`nfirst_start=true`r`n`r`n[Settings]`r`noffline_mode=true`r`n"
+W "$app\ModOrganizer.ini" "[General]`r`ngameName=Vampire: The Masquerade - Bloodlines`r`ngamePath=@ByteArray($($g -replace '\\','\\'))`r`nselected_profile=@ByteArray(Default)`r`nfirst_start=true`r`n`r`n[Settings]`r`noffline_mode=true`r`n$(if($Saves){"profile_local_saves=true`r`nprofile_local_inis=true`r`n"})"
 Add-Type @"
 using System;using System.Runtime.InteropServices;
 public static class HD {

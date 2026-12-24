@@ -6,6 +6,13 @@
 #include <string>
 static void put(const char* file, const char* text, const char* mode = "wb") { FILE* f = fopen(file, mode); if (f) { fputs(text, f); fclose(f); } }
 static std::string get(const char* file) { std::string s; if (FILE* f = fopen(file, "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); fclose(f); } else s = "(no file)"; return s; }
+// what the game finds in its save folder, sorted
+static std::string saves()
+{
+  std::string s; WIN32_FIND_DATAA d; HANDLE h = FindFirstFileA("Unofficial_Patch\\save\\*.sav", &d);
+  if (h != INVALID_HANDLE_VALUE) { do s += std::string(d.cFileName) + "=" + get((std::string("Unofficial_Patch\\save\\") + d.cFileName).c_str()) + ";"; while (FindNextFileA(h, &d)); FindClose(h); }
+  return s;
+}
 int main(int argc, char** argv)
 {
   const char* cmd = GetCommandLineA(); const bool second = strstr(cmd, "-second") != nullptr;
@@ -18,6 +25,25 @@ int main(int argc, char** argv)
   if (h != INVALID_HANDLE_VALUE) { do if (d.cFileName[0] != '.') fprintf(out, "mod %s\n", d.cFileName); while (FindNextFileA(h, &d)); FindClose(h); }
   fprintf(out, "skin %s\n", get("Unofficial_Patch\\materials\\test\\skin.vmt").c_str());
   fprintf(out, "blse.vtm %d\n", (int)GetFileAttributesA("Bin\\loader\\blse.vtm") != -1);
+  // -saves: the first process overwrites quick.sav, saves and deletes gone.sav and leaves the
+  // rest to the second, which writes gone.sav again and saves something new
+  if (strstr(cmd, "-saves")) {
+    put("Unofficial_Patch\\cfg\\config.cfg", "volume \"0.5\"\r\n");
+    fprintf(out, "sees %s\nhidden.sav %s, attributes %d\n", saves().c_str(), get("Unofficial_Patch\\save\\hidden.sav").c_str(), (int)GetFileAttributesA("Unofficial_Patch\\save\\hidden.sav"));
+    if (second) {
+      Sleep(1500); put("Unofficial_Patch\\save\\gone.sav", "again"); put("Unofficial_Patch\\save\\world.sav", "world");
+    } else {
+      // a quick save: the last one gets another name, the new one takes its place
+      put("Unofficial_Patch\\save\\quick.sav", "older"); fprintf(out, "aged %d\n", MoveFileExA("Unofficial_Patch\\save\\quick.sav", "Unofficial_Patch\\save\\quick1.sav", MOVEFILE_REPLACE_EXISTING));
+      put("Unofficial_Patch\\save\\quick.sav", "quick of the profile");
+      put("Unofficial_Patch\\save\\gone.sav", "first"); fprintf(out, "deleted %d\n", DeleteFileA("Unofficial_Patch\\save\\gone.sav"));
+      put("Unofficial_Patch\\save\\part.tmp", "temp"); fprintf(out, "renamed %d\n", MoveFileExA("Unofficial_Patch\\save\\part.tmp", "Unofficial_Patch\\save\\auto.sav", MOVEFILE_REPLACE_EXISTING));
+      STARTUPINFOA si = {sizeof si}; PROCESS_INFORMATION pi; char exe[MAX_PATH]; GetModuleFileNameA(nullptr, exe, MAX_PATH);
+      std::string c = std::string("\"") + exe + "\" -second -saves"; CreateProcessA(exe, c.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
+      Sleep(800);
+    }
+    fprintf(out, "after %s\nend\n", saves().c_str()); fclose(out); return 0;
+  }
   if (strstr(cmd, "-look")) { fclose(out); return 0; }
   if (second) { Sleep(2500); put("Unofficial_Patch\\save\\second.sav", "from the second process"); fprintf(out, "end\n"); fclose(out); return 0; }
   CreateDirectoryA("maps", nullptr); put("maps\\x.bspnul", "");

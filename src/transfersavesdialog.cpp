@@ -48,7 +48,7 @@ TransferSavesDialog::TransferSavesDialog(const Profile& profile,
       m_Profile(profile), m_GamePlugin(gamePlugin)
 {
   ui->setupUi(this);
-  ui->label_2->setText(tr("Characters for profile %1").arg(m_Profile.name()));
+  ui->label_2->setText(tr("Saves of the profile %1").arg(m_Profile.name()));
   refreshGlobalSaves();
   refreshLocalSaves();
   refreshGlobalCharacters();
@@ -103,13 +103,12 @@ bool TransferSavesDialog::testOverwrite(OverwriteMode& overwriteMode,
   return res == QMessageBox::Yes;
 }
 
-#define MOVE_SAVES "Move all save games of character \"%1\""
-#define COPY_SAVES "Copy all save games of character \"%1\""
+#define MOVE_SAVES "Move \"%1\" "
+#define COPY_SAVES "Copy \"%1\" "
 
 #define TO_PROFILE "to the profile?"
 #define TO_GLOBAL                                                                      \
-  "to the global location? Please be aware that this will mess up the running number " \
-  "of save games."
+  "to the normal saves of the game?"
 
 void TransferSavesDialog::on_moveToLocalBtn_clicked()
 {

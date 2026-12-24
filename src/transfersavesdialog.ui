@@ -19,7 +19,7 @@
      <item>
       <widget class="QLabel" name="label">
        <property name="text">
-        <string>Global Characters</string>
+        <string>Normal saves of the game</string>
        </property>
       </widget>
      </item>
@@ -164,7 +164,7 @@ On Windows XP:
      <item>
       <widget class="QLabel" name="label_2">
        <property name="text">
-        <string>Profile Characters</string>
+        <string>Saves of the profile</string>
        </property>
       </widget>
      </item>

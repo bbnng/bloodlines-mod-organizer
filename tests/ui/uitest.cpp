@@ -2,7 +2,10 @@
 #include "crash.h"
 #include <QAbstractButton>
 #include <QAbstractItemView>
+#include <QAction>
 #include <QApplication>
+#include <QCheckBox>
+#include <QDateTime>
 #include <QDialog>
 #include <QDir>
 #include <QDirIterator>
@@ -18,6 +21,7 @@
 #include <QTimer>
 #include <QTreeWidget>
 #include <uibase/iinstallationmanager.h>
+#include <uibase/iprofile.h>
 #include <uibase/iplugingame.h>
 #include <uibase/iplugindiagnose.h>
 #include <memory>
@@ -103,6 +107,13 @@ void UiTest::run()
     say("the program waited " + QString::number(t.elapsed() / 1000) + " s for the game");
     for (QDirIterator it(m_o->overwritePath(), QDir::Files, QDirIterator::Subdirectories); it.hasNext();) say("in Overwrite: " + it.next());
     shot(m_window, "real_3"); say("done"); m_out.close(); g_quitWanted = true; m_window->close();
+    QTimer::singleShot(8000, qApp, [] { TerminateProcess(GetCurrentProcess(), 6); });
+    return;
+  }
+
+  if (qEnvironmentVariableIsSet("BMO_TEST_SAVES")) {
+    ownSaves();
+    say(QString("%1 checks, %2 failed").arg(m_checks).arg(m_failed)); m_out.close(); g_quitWanted = true; m_window->close();
     QTimer::singleShot(8000, qApp, [] { TerminateProcess(GetCurrentProcess(), 6); });
     return;
   }
@@ -309,4 +320,78 @@ void UiTest::run()
   g_quitWanted = true;
   m_window->close();
   QTimer::singleShot(8000, qApp, [] { TerminateProcess(GetCurrentProcess(), 6); });
+}
+
+// The profile has saves of its own (the new-instance window ticked it), there are normal ones.
+void UiTest::ownSaves()
+{
+  const QString normal = m_game + "/Unofficial_Patch/save/", own = m_o->profilePath() + "/saves/", log = m_game + "/Bin/loader/blse/";
+  auto names = [](const QString& d) { return QDir(d).entryList({"*.sav", "*.tga", "*.tmp"}, QDir::Files, QDir::Name).join(" "); };
+  auto contents = [&](const QString& d) { QString s; for (auto& f : QDir(d).entryList(QDir::Files, QDir::Name)) s += f + "=" + text(d + f) + "@" + QFileInfo(d + f).lastModified().toString(Qt::ISODateWithMs) + "\n"; return s; };
+  auto play = [&](const QString& arg) {
+    for (auto* f : {"blse.log", "blse_server.log"}) QFile::remove(log + f);
+    const HANDLE h = m_o->startApplication(m_game + "/Vampire.exe", {arg});
+    if (h == INVALID_HANDLE_VALUE) { say("        the game did not start"); return false; }
+    m_o->waitForApplication(h, true); until([&] { return text(log + "blse_server.log").contains("end"); }, 6000); wait(1200);
+    say(text(log + "blse.log") + "----\n" + text(log + "blse_server.log") + "----"); return true;
+  };
+  auto shownSaves = [&] {
+    auto* tabs = m_window->findChild<QTabWidget*>("tabWidget"); for (int i = 0; i < tabs->count(); ++i) if (tabs->tabText(i) == "Saves") tabs->setCurrentIndex(i);
+    wait(900); QStringList l; if (auto* v = m_window->findChild<QTreeWidget*>("savegameList")) for (int i = 0; i < v->topLevelItemCount(); ++i) l << v->topLevelItem(i)->text(0);
+    l.sort(); return l.join(" ");
+  };
+  const QString before = contents(normal);
+  say("normal saves:\n" + before);
+
+  answer("Cancel", "s1_question");
+  check(!play("-saves") && !QFileInfo::exists(own + "quick.sav"), "Cancel in the question: the game does not start");
+  answer("Begin without saves");
+  check(play("-saves"), "the game starts");
+  const QString one = text(log + "blse.log"), two = text(log + "blse_server.log");
+  check(one.contains("sees \n"), "the game sees none of the normal saves");
+  check(one.contains("hidden.sav (no file), attributes -1") && two.contains("hidden.sav (no file), attributes -1"), "it cannot open them by name either, in both processes");
+  check(one.contains("deleted 1") && one.contains("renamed 1"), "deleting and renaming saves works");
+  check(one.contains("quick.sav=quick of the profile"), "the game sees the save it made");
+  check(one.contains("aged 1") && two.contains("quick.sav=quick of the profile;") && two.contains("quick1.sav=older;"), "so does its second process, with the quick save before it");
+  check(contents(normal) == before, "the normal saves are exactly as before");
+  // deleted by one process and written by the other: usvfs lets that through, the copy makes good for it
+  QStringList back; for (auto& l : text(m_o->basePath() + "/logs/mo_interface.log").split('\n')) if (l.contains("put back")) back << l.section("normal save ", 1).section(' ', 0, 0);
+  check(back == QStringList("gone.sav"), "only the one deleted in the game had to be put back: " + back.join(" "));
+  check(text(m_o->profilePath() + "/config.cfg").contains("0.5") && text(m_game + "/Unofficial_Patch/cfg/config.cfg").contains("\"1\""), "own settings work without a mod for Unofficial_Patch");
+  if (contents(normal) != before) say(contents(normal));
+  check(names(own) == "auto.sav gone.sav quick.sav quick1.sav world.sav", "the profile has the new ones: " + names(own));
+  check(text(own + "quick.sav") == "quick of the profile" && text(own + "gone.sav") == "again" && text(own + "world.sav") == "world", "with the right contents");
+  const QString shown = shownSaves(); shot(m_window, "s2_tab");
+  check(shown == "auto gone quick quick1 world", "the Saves tab shows them: " + shown);
+  check(play("-saves") && text(log + "blse.log").contains("sees auto.sav=temp;gone.sav=again;quick.sav=quick of the profile;quick1.sav=older;world.sav=world;"), "the next time they are there again, without a question");
+  check(contents(normal) == before, "and the normal saves are still the same");
+  QStringList left; for (QDirIterator it(m_o->overwritePath(), QDir::Files, QDirIterator::Subdirectories); it.hasNext();) left << it.next();
+  check(left.filter("save").isEmpty(), "no saves in Overwrite " + left.join(" "));
+
+  // the Profiles window: transfer, switch off, on again
+  auto* action = m_window->findChild<QAction*>("actionAdd_Profile"); check(action != nullptr, "there is a Profiles button");
+  auto box = [](QWidget* d) { return d->findChild<QCheckBox*>("localSavesBox"); };
+  auto inProfiles = [&](const std::function<void(QWidget*)>& f) {
+    QTimer::singleShot(1200, this, [=, this] { auto* d = QApplication::activeModalWidget(); if (d && box(d)) f(d); else say("note    no Profiles window"); if (d) QTimer::singleShot(0, d, &QWidget::close); });
+    if (action) action->trigger(); wait(1200);
+  };
+  inProfiles([&](QWidget* d) {
+    check(box(d)->isEnabled() && box(d)->isChecked(), "its box for own saves is on"); shot(d, "s3_profiles");
+    QTimer::singleShot(900, this, [this] { if (auto* w = QApplication::activeModalWidget()) { shot(w, "s4_transfer"); w->close(); } });
+    if (auto* b = d->findChild<QPushButton*>("transferButton")) b->click();
+    answer("No", "s5_switch_off"); box(d)->setChecked(false);
+  });
+  check(!m_o->profile()->localSavesEnabled() && QFileInfo::exists(own + "quick.sav"), "switched off, the profile's saves are kept");
+  check(shownSaves() == "gone hidden quick", "the Saves tab shows the normal ones");
+  check(play("-look") && true, "the game starts with the normal saves");
+  answer("Copy my saves");
+  inProfiles([&](QWidget* d) { box(d)->setChecked(true); });
+  check(m_o->profile()->localSavesEnabled() && text(own + "quick.sav") == "quick of the profile", "switched on again, they are back, without a question");
+  for (auto* w : QApplication::topLevelWidgets()) if (w->isModal() && w->isVisible()) w->close();
+  QDir(own).removeRecursively(); QDir().mkpath(own);
+  inProfiles([&](QWidget* d) { answer("No"); box(d)->setChecked(false); });
+  answer("Copy my saves", "s6_copy");
+  inProfiles([&](QWidget* d) { box(d)->setChecked(true); });
+  check(names(own) == "gone.sav hidden.sav quick.sav quick.tga", "with an empty folder it asks, and copies the normal saves: " + names(own));
+  check(contents(normal) == before, "the normal saves are untouched after all this");
 }

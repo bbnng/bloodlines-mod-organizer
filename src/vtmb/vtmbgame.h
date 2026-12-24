@@ -66,6 +66,7 @@ public:
   // Vampire.exe always gets the folder to play, however it is started from here
   QString startArguments(const QFileInfo& binary, const QString& arguments) const;
   QStringList playerFolders() const;  // saves and screenshots, inside the game folder
+  void profileChosen(MOBase::IProfile* profile);
   QString patchVersion() const;  // of the Unofficial Patch, empty without it
   QString getLauncherName() const override { return {}; }
 
@@ -95,10 +96,24 @@ private:
   void afterRun();
   void lookForProblems();
 
+  // saves of a profile, one entry for each game folder with a save folder in it
+  struct Saves
+  {
+    QString normal;  // the game's own folder
+    QString copy;    // copy of it while the game runs
+    QString own;     // the profile's folder
+  };
+  std::vector<Saves> saves(const QString& profileFolder) const;
+  bool askForSaves(MOBase::IProfile* profile);  // once: begin with a copy or with none?
+  bool prepareSaves();                          // before the game, false: do not start
+  void settleSaves();                           // after the game
+  bool gameRunning() const;
+
   MOBase::IOrganizer* m_organizer = nullptr;
   Sync* m_sync                    = nullptr;
   QMainWindow* m_window           = nullptr;
   QString m_path;
+  std::vector<Saves> m_running;  // the game was started with these and is not settled yet
 
   // the program asks for the problems on another thread, where the mod list must not be
   // touched: they are looked for when something changed, and only handed out there

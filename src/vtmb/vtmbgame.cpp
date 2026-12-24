@@ -336,6 +336,14 @@ void Game::setGamePath(const QString& path)
   }
 }
 
+QString Game::startArguments(const QFileInfo& binary, const QString& arguments) const
+{
+  if (!patchInstalled() || binary != QFileInfo(gameDirectory().filePath(binaryName()))) {
+    return arguments;
+  }
+  return withGameFolder(arguments, "Unofficial_Patch");
+}
+
 bool Game::patchInstalled() const
 {
   return QFileInfo(m_path + "/Unofficial_Patch").isDir();

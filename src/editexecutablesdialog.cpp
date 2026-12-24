@@ -24,6 +24,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "organizercore.h"
 #include "spawn.h"
 #include "ui_editexecutablesdialog.h"
+#include "vtmb/vtmbgame.h"
 
 #include <QMessageBox>
 #include <Shellapi.h>
@@ -759,6 +760,11 @@ void EditExecutablesDialog::addFromFile()
 
   addNew(Executable(binary.completeBaseName()));
   setBinary(binary);
+  if (auto* game = dynamic_cast<const vtmb::Game*>(m_organizerCore.managedGame())) {
+    // show what the game will be started with
+    ui->arguments->setText(game->startArguments(binary, ui->arguments->text()));
+    save();
+  }
 }
 
 void EditExecutablesDialog::addEmpty()

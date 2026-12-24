@@ -196,6 +196,10 @@ Layout recognize(const Node& download);
 // readme, license and pictures at the top of a download
 bool isDocumentation(const QString& fileName);
 
+// Start parameters of Vampire.exe with "-game <folder>" in front, unless they already name a
+// folder or ask for the patch's own launcher menu.
+QString withGameFolder(const QString& arguments, const QString& folder);
+
 // a safe BLSE folder name from a mod's name: "GiltUI 1.3" -> "giltui_1_3"
 QString folderNameFrom(const QString& modName);
 

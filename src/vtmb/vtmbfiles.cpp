@@ -546,6 +546,16 @@ bool Node::hasFile(const QString& n) const
   return files.contains(n, Qt::CaseInsensitive);
 }
 
+QString withGameFolder(const QString& arguments, const QString& folder)
+{
+  static const QRegularExpression chosen("(^|[\\s\"])-(game|launcher)(?=[\\s\"]|$)",
+                                         QRegularExpression::CaseInsensitiveOption);
+  if (folder.isEmpty() || chosen.match(arguments).hasMatch()) {
+    return arguments;
+  }
+  return ("-game " + folder + " " + arguments).trimmed();
+}
+
 bool isDocumentation(const QString& fileName)
 {
   static const QRegularExpression names(

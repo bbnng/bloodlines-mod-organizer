@@ -62,6 +62,9 @@ public:
   int nexusGameID() const override { return 437; }
   bool looksValid(QDir const& dir) const override;
   QString gameVersion() const override;
+
+  // Vampire.exe always gets the folder to play, however it is started from here
+  QString startArguments(const QFileInfo& binary, const QString& arguments) const;
   QStringList playerFolders() const;  // saves and screenshots, inside the game folder
   QString patchVersion() const;  // of the Unofficial Patch, empty without it
   QString getLauncherName() const override { return {}; }

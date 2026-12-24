@@ -13,6 +13,16 @@
 namespace cid
 {
 
+// the player picks Vampire.exe: a dialog for folders does not show it, which looks as if
+// the game was not there
+static QString browseGame(QWidget* parent)
+{
+  const QString exe = QFileDialog::getOpenFileName(
+      parent, QObject::tr("Select Vampire.exe in the game folder"), {},
+      QObject::tr("Vampire: The Masquerade - Bloodlines (Vampire.exe)"));
+  return exe.isEmpty() ? QString() : QFileInfo(exe).absolutePath();
+}
+
 using namespace MOBase;
 using MOBase::TaskDialog;
 
@@ -296,9 +306,7 @@ void GamePage::select(IPluginGame* game, const QString& dir)
         // the selected game has no installation directory and none was given,
         // ask the user
 
-        const auto path = QFileDialog::getExistingDirectory(
-            &m_dlg,
-            QObject::tr("Find game installation for %1").arg(game->displayGameName()));
+        const auto path = browseGame(&m_dlg);
 
         if (path.isEmpty()) {
           // cancelled
@@ -345,8 +353,7 @@ void GamePage::select(IPluginGame* game, const QString& dir)
 
 void GamePage::selectCustom()
 {
-  const auto path =
-      QFileDialog::getExistingDirectory(&m_dlg, QObject::tr("Find game installation"));
+  const auto path = browseGame(&m_dlg);
 
   if (path.isEmpty()) {
     // reselect the previous button
@@ -549,7 +556,7 @@ QCommandLinkButton* GamePage::createCustomButton()
   auto* b = new QCommandLinkButton;
 
   b->setText(QObject::tr("Browse..."));
-  b->setDescription(QObject::tr("The folder must contain a valid game installation"));
+  b->setDescription(QObject::tr("Show the program where Vampire.exe is"));
 
   QObject::connect(b, &QAbstractButton::clicked, [&] {
     selectCustom();

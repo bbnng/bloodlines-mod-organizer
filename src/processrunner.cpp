@@ -4,6 +4,7 @@
 #include "instancemanager.h"
 #include "iuserinterface.h"
 #include "organizercore.h"
+#include "vtmb/vtmbgame.h"
 #include <iplugingame.h>
 #include <log.h>
 #include <report.h>
@@ -763,6 +764,10 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
     }
 
     m_profileName = profile->name();
+  }
+
+  if (auto* game = dynamic_cast<const vtmb::Game*>(m_core.managedGame())) {
+    setArguments(game->startArguments(m_sp.binary, m_sp.arguments));
   }
 
   // saves profile, sets up usvfs, notifies plugins, etc.; can return false if

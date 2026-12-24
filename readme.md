@@ -77,8 +77,8 @@ GitHub Actions runs the same script, and every release comes from there. Our own
 - `tests\vtmb`: the rules (load order, recognizing downloads, saves), a few seconds, no window
 - `tests\ui`: operates the finished program with a made-up game, on a hidden desktop
 
-To publish a version: change `AppVersion` in `src\vtmb\vtmbapp.h`, write `.github\release-notes\<version>.md` and push a
-tag with the name of the version, for example `b0.2`.
+To publish a version: change `AppVersion` in `src\vtmb\vtmbapp.h`, write `.github\release-notes\<version>.md`, let the
+build pass and push a tag with the name of the version, for example `b0.2`. The release takes the zip of that build.
 
 ## Credits and licence
 

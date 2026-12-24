@@ -1,0 +1,48 @@
+name: Release
+
+# Publishes the zip that build.yml has already built from the tagged commit; nothing is built
+# again. Push a version tag (for example b0.1) after the build of that commit has passed, or
+# start this by hand with the tag.
+
+on:
+  push:
+    tags:
+      - "b[0-9]+.[0-9]+*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag, for example b0.1
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+
+      - name: Get the zip built from this commit
+        run: |
+          commit=$(git rev-parse HEAD)
+          run=$(gh run list --workflow build.yml --commit "$commit" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          [ -n "$run" ] || { echo "::error::No successful build of $commit yet. Let it pass first, then start this again."; exit 1; }
+          echo "zip of run $run, commit $commit"
+          gh run download "$run" --name BloodlinesModOrganizer --dir dist
+          ls -l dist; sha256sum dist/*
+          # its name comes from the program's version, so this also checks the tag
+          test -f "dist/BloodlinesModOrganizer-$TAG.zip"
+
+      - name: Publish release
+        run: |
+          gh release create "$TAG" "dist/BloodlinesModOrganizer-$TAG.zip" --verify-tag --latest \
+            --title "Bloodlines Mod Organizer $TAG" --notes-file ".github/release-notes/$TAG.md"

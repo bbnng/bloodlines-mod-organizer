@@ -30,7 +30,7 @@ if(!(Test-Path "$z\needy.zip")){
  Zip 'needy.zip' @{'needy\mod.ini'="[mod]`r`nname = Needy`r`nversion = 0.1`r`nrequires = not_there >= 2.0, engine_fixes`r`n";'needy\blse\scripts\n.py'=''}
 }
 W "$app\portable.txt" ''
-W "$app\ModOrganizer.ini" "[General]`r`ngameName=Vampire: The Masquerade - Bloodlines`r`ngamePath=@ByteArray($($g -replace '\\','\\'))`r`nselected_profile=@ByteArray(Default)`r`nfirst_start=true`r`n"
+W "$app\ModOrganizer.ini" "[General]`r`ngameName=Vampire: The Masquerade - Bloodlines`r`ngamePath=@ByteArray($($g -replace '\\','\\'))`r`nselected_profile=@ByteArray(Default)`r`nfirst_start=true`r`n`r`n[Settings]`r`noffline_mode=true`r`n"
 Add-Type @"
 using System;using System.Runtime.InteropServices;
 public static class HD {

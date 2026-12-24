@@ -261,6 +261,7 @@ void UiTest::run()
     check(text(mods + "/Needy/Bin/loader/blse/mods/needy/needy.ini").contains("by the game"), "a new settings file lands in its mod");
     check(text(ini).contains("changed_by_game = 1") && text(ini).contains("scale = 1.25"), "settings changed in the game stay in the mod");
     check(text(m_game + "/Unofficial_Patch/save/first.sav") == "from the game" && exists(m_game + "/Unofficial_Patch/save/second.sav"), "saves are in the real save folder");
+    check(text(m_o->profilePath() + "/config.cfg").contains("0.5") && text(m_game + "/Unofficial_Patch/cfg/config.cfg").contains("\"1\""), "with own settings per profile, the game writes the profile's config.cfg and leaves the real one alone");
     check(text(blse + "mods/loadorder.txt") == before + "brand_new\r\n", "what BLSE adds to loadorder.txt stays");
     QStringList left; for (QDirIterator it(mods + "/../overwrite", QDir::Files, QDirIterator::Subdirectories); it.hasNext();) left << it.next().section("/overwrite/", 1);
     check(left.isEmpty(), "nothing is left in Overwrite " + left.join(" "));
@@ -279,6 +280,19 @@ void UiTest::run()
   list->setActive("Two Mods", false);
   wait(1500);
   check(order().contains("-pack_one") && order().contains("-pack_two"), "switching a mod off writes '-' before all its folders");
+
+  // ---- hostile downloads: paths that lead out of the mod, formatting in the name
+  for (const QString kind : {"up", "backslash", "drive", "root", "name"}) {
+    QTimer closer; closer.setInterval(200);
+    connect(&closer, &QTimer::timeout, this, [&] { if (auto* w = QApplication::activeModalWidget()) { if (auto* d = qobject_cast<QMessageBox*>(w)) { shot(d, "8_hostile_" + kind); d->reject(); d->close(); } else if (auto* d2 = qobject_cast<QDialog*>(w); d2 && !w->inherits("QProgressDialog")) { shot(w, "8_hostile_" + kind); d2->reject(); } } });
+    closer.start(); try { m_o->installMod(m_zips + "/hostile_" + kind + ".zip", "Hostile " + kind); } catch (const std::exception& e) { say("        refused: " + QString::fromLocal8Bit(e.what()).simplified().left(150)); } wait(500); closer.stop();
+    QStringList out, bad; for (QDirIterator it(QFileInfo(m_game).absolutePath(), {"bmo_escaped*"}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) out << it.next();
+    for (auto* f : {"C:/bmo_escaped.txt", "O:/bmo_escaped.txt"}) if (exists(f)) out << f;
+    for (auto& f : out) if (!f.contains("/mods/Hostile ")) bad << f;
+    say("        " + kind + ": " + (out.isEmpty() ? QString("nothing written") : out.join(" ")));
+    check(bad.isEmpty(), "a download cannot write outside its own mod folder (" + kind + ") " + bad.join(" "));
+    if (kind != "name" && kind != "root") check(!exists(mods + "/Hostile " + kind), "and nothing of it is installed");
+  }
 
   // ---- every tab once, and the conflicts of one mod
   for (int i = 0; i < tabs->count(); ++i) { tabs->setCurrentIndex(i); wait(700); shot(m_window, "8_tab_" + tabs->tabText(i).toLower()); }

@@ -77,7 +77,6 @@ Tab::Tab(Game* game, QWidget* parent) : QWidget(parent), m_game(game)
 
   auto* top = new QHBoxLayout;
   top->addWidget(m_status, 1);
-  top->addWidget(m_adopt);
   top->addWidget(file);
   top->addWidget(logs);
 
@@ -131,6 +130,7 @@ Tab::Tab(Game* game, QWidget* parent) : QWidget(parent), m_game(game)
   layout->setContentsMargins(6, 6, 6, 0);
   layout->setSpacing(4);
   layout->addLayout(top);
+  layout->addWidget(m_adopt);  // a line of its own, only while there is something to take over
   layout->addWidget(split, 1);
 
   connect(m_game->sync(), &Sync::changed, this, &Tab::refresh);

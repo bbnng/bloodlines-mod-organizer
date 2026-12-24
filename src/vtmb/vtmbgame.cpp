@@ -590,6 +590,18 @@ void Game::afterRun()
     }
   }
 
+  // The game throws output away into the device "nul"; here that makes an empty file.
+  QStringList junk;
+  for (QDirIterator it(over, {"*nul"}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) {
+    it.next();
+    if (it.fileInfo().size() == 0) {
+      junk.push_back(it.filePath());
+    }
+  }
+  for (const QString& f : junk) {
+    QFile::remove(f);
+  }
+
   // folders that are empty now
   QStringList dirs;
   for (QDirIterator it(over, QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);

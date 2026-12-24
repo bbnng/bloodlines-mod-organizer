@@ -91,6 +91,22 @@ void UiTest::run()
   auto* list = m_o->modList();
   auto exists = [&](const QString& f) { return QFileInfo::exists(f); };
 
+  // the real game (tools/realrun): only look, press Run, wait for the end
+  if (qEnvironmentVariableIsSet("BMO_TEST_REAL")) {
+    auto shown = [&](const char* tree) { QStringList l; if (auto* t = m_window->findChild<QTreeWidget*>(tree)) for (int i = 0; i < t->topLevelItemCount(); ++i) { QStringList c; for (int k = 0; k < t->columnCount(); ++k) c << t->topLevelItem(i)->text(k); l << "  " + c.join(" | "); } return l.join("\n"); };
+    say("BLSE mods:\n" + shown("blseOrder") + "\nloader:\n" + shown("blseLoader"));
+    shot(m_window, "real_1");
+    auto* run = m_window->findChild<QAbstractButton*>("startButton");
+    QTimer::singleShot(20000, this, [this] { shot(m_window, "real_2"); });
+    QElapsedTimer t; t.start(); run->click();
+    until([&] { return run->isEnabled(); }, 100000); wait(2500);
+    say("the program waited " + QString::number(t.elapsed() / 1000) + " s for the game");
+    for (QDirIterator it(m_o->overwritePath(), QDir::Files, QDirIterator::Subdirectories); it.hasNext();) say("in Overwrite: " + it.next());
+    shot(m_window, "real_3"); say("done"); m_out.close(); g_quitWanted = true; m_window->close();
+    QTimer::singleShot(8000, qApp, [] { TerminateProcess(GetCurrentProcess(), 6); });
+    return;
+  }
+
   say("game: " + m_o->managedGame()->gameName() + " in " + m_game + ", version " + m_o->managedGame()->gameVersion());
   auto* tabs = m_window->findChild<QTabWidget*>("tabWidget");
   QStringList names; for (int i = 0; i < tabs->count(); ++i) names << tabs->tabText(i);

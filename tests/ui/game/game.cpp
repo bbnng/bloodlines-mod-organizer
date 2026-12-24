@@ -19,6 +19,7 @@ int main(int argc, char** argv)
   fprintf(out, "skin %s\n", get("Unofficial_Patch\\materials\\test\\skin.vmt").c_str());
   fprintf(out, "blse.vtm %d\n", (int)GetFileAttributesA("Bin\\loader\\blse.vtm") != -1);
   if (second) { Sleep(2500); put("Unofficial_Patch\\save\\second.sav", "from the second process"); fprintf(out, "end\n"); fclose(out); return 0; }
+  CreateDirectoryA("maps", nullptr); put("maps\\x.bspnul", "");
   CreateDirectoryA("Bin\\loader\\blse\\cache", nullptr); put("Bin\\loader\\blse\\cache\\merged.bin", "x");
   put("Bin\\loader\\blse\\mods\\needy\\needy.ini", "[needy]\r\nmade = by the game\r\n");
   put("Bin\\loader\\blse\\mods\\giltui\\giltui.ini", "changed_by_game = 1\r\n", "ab");

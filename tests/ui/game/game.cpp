@@ -65,6 +65,10 @@ int main(int argc, char** argv)
     }
     fprintf(out, "after %s\nend\n", saves().c_str()); fclose(out); return 0;
   }
+  // a font of a mod: Windows itself opens the file. Added four ways, removed the same ways (and then gone)
+  { const char* a = "Bin\\loader\\blse\\mods\\giltui\\fonts\\Cinzel-400-normal.ttf"; const wchar_t* w = L"Bin\\loader\\blse\\mods\\giltui\\fonts\\Cinzel-400-normal.ttf"; wchar_t full[MAX_PATH]; GetFullPathNameW(w, MAX_PATH, full, nullptr);
+    fprintf(out, "font added %d%d%d", AddFontResourceExW(full, FR_PRIVATE, nullptr), AddFontResourceExA(a, FR_PRIVATE, nullptr), AddFontResourceExW(L"no_font.ttf", FR_PRIVATE, nullptr));
+    const int r1 = RemoveFontResourceExW(full, FR_PRIVATE, nullptr), r2 = RemoveFontResourceExA(a, FR_PRIVATE, nullptr), r3 = RemoveFontResourceExW(full, FR_PRIVATE, nullptr); fprintf(out, " removed %d%d%d\n", r1, r2, r3); }
   if (strstr(cmd, "-find")) { finds(out); fclose(out); return 0; }
   if (strstr(cmd, "-look")) { fclose(out); return 0; }
   if (second) { Sleep(2500); put("Unofficial_Patch\\save\\second.sav", "from the second process"); fprintf(out, "end\n"); fclose(out); return 0; }

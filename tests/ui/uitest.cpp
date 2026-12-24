@@ -281,6 +281,7 @@ void UiTest::run()
     say("the game took " + QString::number(ms) + " ms\n" + one + "----\n" + two + "----");
     check(one.contains("-game") && one.contains("Unofficial_Patch"), "the game starts with -game Unofficial_Patch");
     check(one.contains("blse.vtm 1") && one.contains("mod giltui") && one.contains("skin loose"), "the game sees the mods");
+    check(one.contains("font added 110 removed 110") && two.contains("font added 110 removed 110"), "Windows loads a font of a mod, in both processes");
     check(two.contains("blse.vtm 1") && two.contains("mod giltui") && two.contains("end"), "so does its second process (Memory Limit Expansion)");
     const auto vtm = [](const QString& log) { QStringList l; for (auto& s : log.split('\n')) if (s.startsWith("vtm ")) l << s.mid(4).trimmed(); return l; };
     QStringList shown; if (auto* l = m_window->findChild<QTreeWidget*>("blseLoader")) for (int i = 0; i < l->topLevelItemCount(); ++i) shown << l->topLevelItem(i)->text(0);

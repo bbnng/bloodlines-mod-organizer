@@ -1141,7 +1141,12 @@ void MainWindow::createHelpMenu()
     menu->addAction(gameSupportAction);
   }
 
-  // Mod Organizer 2's Discord and issue tracker are not the place for this program
+  menu->addAction(tr("New versions"), this, [] {
+    shell::Open(QUrl(QString(vtmb::AppUrl) + "/releases"));
+  });
+  menu->addAction(tr("Report a problem"), this, [] {
+    shell::Open(QUrl(QString(vtmb::AppUrl) + "/issues"));
+  });
 
   QMenu* tutorialMenu = new QMenu(tr("Tutorials"), menu);
 
@@ -2350,16 +2355,6 @@ void MainWindow::wikiTriggered()
 void MainWindow::gameSupportTriggered()
 {
   shell::Open(QUrl(m_OrganizerCore.managedGame()->getSupportURL()));
-}
-
-void MainWindow::discordTriggered()
-{
-  shell::Open(QUrl("https://discord.gg/ewUVAqyrQX"));
-}
-
-void MainWindow::issueTriggered()
-{
-  shell::Open(QUrl("https://github.com/Modorganizer2/modorganizer/issues"));
 }
 
 void MainWindow::tutorialTriggered()

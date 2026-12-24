@@ -90,7 +90,7 @@ void SelfUpdater::testForUpdate(const Settings& settings)
 {
   // Mod Organizer 2's releases would replace this program with the original
   if (vtmb::AppName[0]) {
-    log::debug("not checking for updates, there is no release page yet");
+    log::debug("not checking for updates, new versions are on the release page");
     return;
   }
 

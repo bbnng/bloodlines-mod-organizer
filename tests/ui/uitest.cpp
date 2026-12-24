@@ -301,7 +301,7 @@ void UiTest::run()
     if (auto h = m_o->startApplication(m_game + "/Vampire.exe", {"-find"}); h != INVALID_HANDLE_VALUE) m_o->waitForApplication(h, true);
     wait(1000);
     const QString found = text(blse + "blse.log").mid(text(blse + "blse.log").indexOf("find ")); say(found);
-    check(found.contains("save\\made.sav: made.sav/5/0\n") && found.contains("skin_a\\mod.ini: mod.ini/") && found.contains("skin_a\\nothing.ini: error 2\n") && found.contains("no_folder\\nothing.txt: error 3\n") && found.contains("removed.sav: error 2\n"), "searches find what is there and nothing else");
+    check(found.contains("save\\made.sav: made.sav/5/0 then 18\n") && found.contains("skin_a\\mod.ini: mod.ini/") && found.contains("skin_a\\nothing.ini: error 2\n") && found.contains("no_folder\\nothing.txt: error 3\n") && found.contains("removed.sav: error 2\n"), "searches find what is there and nothing else");
   }
 
   // ---- warnings

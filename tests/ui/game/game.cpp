@@ -24,12 +24,15 @@ static void finds(FILE* out)
                         "Bin\\loader\\blse.vtm", "Bin\\loader\\nothing.vtm", "Bin\\loader\\blse\\mods\\skin_a", "Bin\\loader\\blse\\mods\\skin_a\\mod.ini", "Bin/loader/blse/mods/skin_a/./MOD.ini", "Bin\\loader\\blse\\mods\\skin_a\\..\\skin_a\\mod.ini", "Bin\\loader\\blse\\mods\\skin_a\\nothing.ini", "Bin\\loader\\blse\\mods\\skin_a\\no_folder\\nothing.ini",
                         "Bin\\loader\\blse\\mods\\skin_a\\mod.*", "Bin\\loader\\blse\\mods\\skin_a\\no*.x", "Unofficial_Patch\\save\\*.sav", "Unofficial_Patch\\save\\m?de.sav", "bad|name", "nul", "", "C:\\Windows\\nothing.txt", "C:\\Windows\\explorer.exe", "C:\\"}) {
     WIN32_FIND_DATAA d; memset(&d, 0, sizeof d); SetLastError(77); const HANDLE h = FindFirstFileA(f, &d); const DWORD e = GetLastError(); std::string all;
-    if (h != INVALID_HANDLE_VALUE) { do all += std::string(" ") + d.cFileName + "/" + std::to_string(d.nFileSizeLow) + "/" + std::to_string(d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY); while (FindNextFileA(h, &d)); FindClose(h); }
+    if (h != INVALID_HANDLE_VALUE) { do all += std::string(" ") + d.cFileName + "/" + std::to_string(d.nFileSizeLow) + "/" + std::to_string(d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY); while (FindNextFileA(h, &d)); all += " then " + std::to_string(GetLastError()); FindClose(h); }
     if (h != INVALID_HANDLE_VALUE) fprintf(out, "find %s:%s\n", f, all.c_str()); else fprintf(out, "find %s: error %lu\n", f, e);
   }
   (void)S; LARGE_INTEGER q, a, b; QueryPerformanceFrequency(&q); WIN32_FIND_DATAA d; char f[260]; int found = 0;
   auto bench = [&](const char* what, const char* format, int n) { QueryPerformanceCounter(&a); for (int i = 0; i < n; ++i) { sprintf(f, format, i); const HANDLE h = FindFirstFileA(f, &d); if (h != INVALID_HANDLE_VALUE) { ++found; FindClose(h); } } QueryPerformanceCounter(&b); fprintf(out, "speed %s: %.1f us\n", what, 1e6 * (b.QuadPart - a.QuadPart) / q.QuadPart / n); };
   bench("missing in a mod folder", "Bin\\loader\\blse\\mods\\skin_a\\sound%d.wav", 3000); bench("missing in a real folder", "Unofficial_Patch\\sound%d.wav", 3000); bench("missing folder", "Unofficial_Patch\\sound\\a%d.wav", 3000); bench("there, in a mod", "Bin\\loader\\blse\\mods\\skin_a\\mod.ini", 1000); bench("there, in the game", "Vampire.exe", 1000);
+  char base[260]; GetCurrentDirectoryA(260, base); const std::string root = std::string(base) + "\\";
+  auto attributes = [&](const char* what, const std::string& format, int n) { WIN32_FILE_ATTRIBUTE_DATA a2; QueryPerformanceCounter(&a); for (int i = 0; i < n; ++i) { sprintf(f, format.c_str(), i); GetFileAttributesExA(f, GetFileExInfoStandard, &a2); } QueryPerformanceCounter(&b); fprintf(out, "speed attributes, %s: %.1f us\n", what, 1e6 * (b.QuadPart - a.QuadPart) / q.QuadPart / n); };
+  attributes("missing in a mod folder", root + "Bin\\loader\\blse\\mods\\skin_a\\sound%d.wav", 3000); attributes("missing in a real folder", root + "Unofficial_Patch\\sound%d.wav", 3000); attributes("missing folder", root + "Bin\\loader\\blse\\mods\\skin_a\\sound\\a%d.wav", 3000); attributes("there, in a mod", root + "Bin\\loader\\blse\\mods\\skin_a\\mod.ini", 3000);
 }
 int main(int argc, char** argv)
 {

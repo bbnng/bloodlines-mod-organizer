@@ -8,6 +8,7 @@
 #include "shared/filesorigin.h"
 #include "ui_modinfodialog.h"
 #include "utility.h"
+#include "vtmb/vtmbconflicts.h"
 
 using namespace MOShared;
 using namespace MOBase;
@@ -480,9 +481,10 @@ std::vector<QAction*> ConflictsTab::createGotoActions(const ConflictItem* item)
 
   std::vector<QString> mods;
   const auto& ds = *core().directoryStructure();
+  const auto who = vtmb::providers(ds, *file, origin()->getID());
 
   // add all alternatives
-  for (const auto& alt : file->getAlternatives()) {
+  for (const auto& alt : who.alternatives) {
     const auto& o = ds.getOriginByID(alt.originID());
     if (o.getID() != origin()->getID()) {
       mods.push_back(ToQString(o.getName()));
@@ -490,7 +492,7 @@ std::vector<QAction*> ConflictsTab::createGotoActions(const ConflictItem* item)
   }
 
   // add the real origin if different from this mod
-  const FilesOrigin& realOrigin = ds.getOriginByID(file->getOrigin());
+  const FilesOrigin& realOrigin = ds.getOriginByID(who.origin);
   if (realOrigin.getID() != origin()->getID()) {
     mods.push_back(ToQString(realOrigin.getName()));
   }
@@ -587,6 +589,9 @@ void GeneralConflictsTab::restoreState(const Settings& s)
   s.geometry().restoreState(&m_expanders.overwrite);
   s.geometry().restoreState(&m_expanders.overwritten);
   s.geometry().restoreState(&m_expanders.nonconflict);
+  for (auto* tree : {ui->overwriteTree, ui->noConflictTree, ui->overwrittenTree}) {
+    tree->header()->resizeSection(0, 420);  // paths are long; the player's width follows
+  }
   s.geometry().restoreState(ui->overwriteTree->header());
   s.geometry().restoreState(ui->noConflictTree->header());
   s.geometry().restoreState(ui->overwrittenTree->header());
@@ -636,12 +641,14 @@ bool GeneralConflictsTab::update()
           QDir::fromNativeSeparators(ToQString(file->getRelativePath()));
       QString fileName = rootPath + relativeName;
 
-      bool archive         = false;
-      const int fileOrigin = file->getOrigin(archive);
+      const auto who = vtmb::providers(*m_core.directoryStructure(), *file,
+                                       m_tab->origin()->getID());
+      const bool archive   = who.archive;
+      const int fileOrigin = who.origin;
 
       ++m_counts.numTotalFiles;
 
-      const auto& alternatives = file->getAlternatives();
+      const auto& alternatives = who.alternatives;
 
       if (fileOrigin == m_tab->origin()->getID()) {
         // current mod is primary origin, the winner
@@ -987,9 +994,11 @@ void AdvancedConflictsTab::update()
           QDir::fromNativeSeparators(ToQString(file->getRelativePath()));
       QString fileName = rootPath + relativeName;
 
-      bool archive             = false;
-      const int fileOrigin     = file->getOrigin(archive);
-      const auto& alternatives = file->getAlternatives();
+      const auto who = vtmb::providers(*m_core.directoryStructure(), *file,
+                                       m_tab->origin()->getID());
+      const bool archive       = who.archive;
+      const int fileOrigin     = who.origin;
+      const auto& alternatives = who.alternatives;
 
       auto item = createItem(file->getIndex(), fileOrigin, archive, std::move(fileName),
                              std::move(relativeName), alternatives);

@@ -180,6 +180,9 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <utility>
 
 #include "gameplugins.h"
+#include "vtmb/vtmbapp.h"
+#include "vtmb/vtmbgame.h"
+#include "vtmb/vtmbtab.h"
 
 #ifdef TEST_MODELS
 #include "modeltest.h"
@@ -343,6 +346,9 @@ MainWindow::MainWindow(Settings& settings, OrganizerCore& organizerCore,
   auto& features = m_OrganizerCore.gameFeatures();
   if (!features.gameFeature<GamePlugins>()) {
     ui->tabWidget->removeTab(ui->tabWidget->indexOf(ui->espTab));
+  }
+  if (auto* game = dynamic_cast<const vtmb::Game*>(m_OrganizerCore.managedGame())) {
+    setupBloodlines(const_cast<vtmb::Game*>(game));
   }
   if (!features.gameFeature<DataArchives>()) {
     ui->tabWidget->removeTab(ui->tabWidget->indexOf(ui->bsaTab));
@@ -561,6 +567,29 @@ void MainWindow::setupModList()
   });
 }
 
+void MainWindow::setupBloodlines(vtmb::Game* game)
+{
+  auto* tab = new vtmb::Tab(game, ui->tabWidget);
+  ui->tabWidget->insertTab(0, tab, tr("BLSE"));
+  ui->tabWidget->setCurrentIndex(0);
+
+  connect(tab, &vtmb::Tab::modActivated, this, [this](const QString& name) {
+    const auto index = ModInfo::getIndex(name);
+    if (index != UINT_MAX) {
+      displayModInformation(ModInfo::getByIndex(index), index, ModInfoTabIDs::None);
+    }
+  });
+
+  // every way the mod list can change
+  auto* sync = game->sync();
+  connect(m_OrganizerCore.modList(), &ModList::modPrioritiesChanged, sync,
+          &vtmb::Sync::schedule);
+  connect(m_OrganizerCore.modList(), &ModList::modStatesChanged, sync,
+          &vtmb::Sync::schedule);
+  connect(&m_OrganizerCore, &OrganizerCore::directoryStructureReady, sync,
+          &vtmb::Sync::schedule);
+}
+
 void MainWindow::resetActionIcons()
 {
   // this is a bit of a hack
@@ -654,9 +683,9 @@ void MainWindow::updateWindowTitle(const APIUserAccount& user)
 {
   //"\xe2\x80\x93" is an "em dash", a longer "-"
   QString title =
-      QString("%1 \xe2\x80\x93 Mod Organizer v%2")
-          .arg(m_OrganizerCore.managedGame()->displayGameName(),
-               m_OrganizerCore.getVersion().string(Version::FormatCondensed));
+      QString("%1 \xe2\x80\x93 %2 %3")
+          .arg(m_OrganizerCore.managedGame()->displayGameName(), vtmb::AppName,
+               vtmb::AppVersion);
 
   if (!user.name().isEmpty()) {
     const QString premium = (user.type() == APIUserAccountTypes::Premium ? "*" : "");
@@ -1098,7 +1127,11 @@ void MainWindow::createHelpMenu()
   connect(helpAction, SIGNAL(triggered()), this, SLOT(helpTriggered()));
   menu->addAction(helpAction);
 
-  QAction* wikiAction = new QAction(tr("Documentation"), menu);
+  menu->addAction(tr("BLSE documentation"), this, [] {
+    shell::Open(QUrl("https://blse-docs.pages.dev"));
+  });
+
+  QAction* wikiAction = new QAction(tr("Mod Organizer 2 documentation"), menu);
   connect(wikiAction, SIGNAL(triggered()), this, SLOT(wikiTriggered()));
   menu->addAction(wikiAction);
 
@@ -1108,13 +1141,7 @@ void MainWindow::createHelpMenu()
     menu->addAction(gameSupportAction);
   }
 
-  QAction* discordAction = new QAction(tr("Chat on Discord"), menu);
-  connect(discordAction, SIGNAL(triggered()), this, SLOT(discordTriggered()));
-  menu->addAction(discordAction);
-
-  QAction* issueAction = new QAction(tr("Report Issue"), menu);
-  connect(issueAction, SIGNAL(triggered()), this, SLOT(issueTriggered()));
-  menu->addAction(issueAction);
+  // Mod Organizer 2's Discord and issue tracker are not the place for this program
 
   QMenu* tutorialMenu = new QMenu(tr("Tutorials"), menu);
 
@@ -1157,7 +1184,11 @@ void MainWindow::createHelpMenu()
     tutorialMenu->addAction(iter->second);
   }
 
-  menu->addMenu(tutorialMenu);
+  if (tutorialMenu->isEmpty()) {
+    delete tutorialMenu;  // the tutorials show Skyrim's lists
+  } else {
+    menu->addMenu(tutorialMenu);
+  }
   menu->addAction(tr("About"), this, SLOT(about()));
   menu->addAction(tr("About Qt"), qApp, SLOT(aboutQt()));
 }
@@ -1253,58 +1284,21 @@ void MainWindow::showEvent(QShowEvent* event)
 
     hookUpWindowTutorials();
     if (m_OrganizerCore.settings().firstStart()) {
-      QString firstStepsTutorial = ToQString(AppConfig::firstStepsTutorial());
-      if (TutorialManager::instance().hasTutorial(firstStepsTutorial)) {
-        if (shouldStartTutorial()) {
-          TutorialManager::instance().activateTutorial("MainWindow",
-                                                       firstStepsTutorial);
-        }
-      } else {
-        log::error("{} missing", firstStepsTutorial);
-        QPoint pos = ui->toolBar->mapToGlobal(QPoint());
-        pos.rx() += ui->toolBar->width() / 2;
-        pos.ry() += ui->toolBar->height();
-        QWhatsThis::showText(pos,
-                             QObject::tr("Please use \"Help\" from the toolbar to get "
-                                         "usage instructions to all elements"));
-      }
-      if (!m_OrganizerCore.managedGame()->getSupportURL().isEmpty()) {
-        QMessageBox::information(this, tr("Game Support Wiki"),
-                                 tr("Do you know how to mod this game? Do you need to "
-                                    "learn? There's a game support wiki available! "
-                                    "Click OK to open the wiki. In the future, you can "
-                                    "access this link from the \"Help\" menu."),
-                                 QMessageBox::Ok);
-        gameSupportTriggered();
-      }
-
-      QMessageBox newCatDialog;
-      newCatDialog.setWindowTitle(tr("Category Setup"));
-      newCatDialog.setText(
-          tr("Please choose how to handle the default category setup.\n\n"
-             "If you've already connected to Nexus, you can automatically import Nexus "
-             "categories for this game (if applicable). Otherwise, use the old Mod "
-             "Organizer default category structure, or leave the categories blank (for "
-             "manual setup)."));
-      QPushButton importBtn(tr("&Import Nexus Categories"));
-      QPushButton defaultBtn(tr("Use &Old Category Defaults"));
-      QPushButton cancelBtn(tr("Do &Nothing"));
-      if (NexusInterface::instance().getAccessManager()->validated()) {
-        newCatDialog.addButton(&importBtn, QMessageBox::ButtonRole::AcceptRole);
-      }
-      newCatDialog.addButton(&defaultBtn, QMessageBox::ButtonRole::AcceptRole);
-      newCatDialog.addButton(&cancelBtn, QMessageBox::ButtonRole::RejectRole);
-      newCatDialog.exec();
-      if (newCatDialog.clickedButton() == &importBtn) {
-        importCategories(false);
-      } else if (newCatDialog.clickedButton() == &cancelBtn) {
-        m_CategoryFactory.reset();
-      } else if (newCatDialog.clickedButton() == &defaultBtn) {
-        m_CategoryFactory.loadCategories();
-      }
+      // the categories below fit Bloodlines, there is nothing to choose
       m_CategoryFactory.saveCategories();
 
       m_OrganizerCore.settings().setFirstStart(false);
+
+      QTimer::singleShot(0, this, [this] {
+        if (QMessageBox::question(
+                this, tr("Nexus links"),
+                tr("Should the \"Mod Manager Download\" buttons on the Bloodlines "
+                   "pages of Nexus open in this program?\n\nOther games keep the "
+                   "program they use now. You can also do this later under Settings, "
+                   "Nexus.")) == QMessageBox::Yes) {
+          m_OrganizerCore.settings().nexus().registerAsNXMHandler(false);
+        }
+      });
     } else {
       auto& settings = m_OrganizerCore.settings();
       if (m_LastVersion < QVersionNumber(2, 5) &&
@@ -1354,7 +1348,6 @@ void MainWindow::showEvent(QShowEvent* event)
 
     m_OrganizerCore.settings().widgets().restoreIndex(ui->groupCombo);
 
-    m_OrganizerCore.settings().registerDownloadHandlers(false);
     m_WasVisible = true;
     updateProblemsButton();
 
@@ -2469,6 +2462,14 @@ void MainWindow::modInstalled(const QString& modName)
     return;
   }
 
+  // without a Nexus login there is nothing to ask, no need for a warning each time
+  NexusOAuthTokens tokens;
+  if (!NexusInterface::instance().getAccessManager()->validated() &&
+      !GlobalSettings::nexusOAuthTokens(tokens) &&
+      !GlobalSettings::nexusApiKey(tokens.apiKey)) {
+    return;
+  }
+
   // force an update to happen
   ui->modList->actions().checkModsForUpdates(
       {m_OrganizerCore.modList()->index(index, 0)});
@@ -3021,14 +3022,13 @@ void MainWindow::actionWontEndorseMO()
 
 void MainWindow::toggleMO2EndorseState()
 {
-  const auto& s = m_OrganizerCore.settings();
-
-  if (!s.nexus().endorsementIntegration()) {
+  // this is not the program on Mod Organizer 2's Nexus page
+  if (vtmb::AppName[0]) {
     ui->actionEndorseMO->setVisible(false);
     return;
   }
 
-  ui->actionEndorseMO->setVisible(true);
+  const auto& s = m_OrganizerCore.settings();
 
   bool enabled = false;
   QString text;

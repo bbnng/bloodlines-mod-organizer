@@ -36,6 +36,9 @@ public:
 
   void sortOrigins();
 
+  // unique across all registers, a new one after every change of files, mods or order
+  std::uint64_t revision() const { return m_Revision; }
+
 private:
   using FileMap = std::deque<FileEntryPtr>;
 
@@ -43,6 +46,9 @@ private:
   FileMap m_Files;
   boost::shared_ptr<OriginConnection> m_OriginConnection;
   std::atomic<FileIndex> m_NextIndex;
+  std::atomic<std::uint64_t> m_Revision;
+
+  void changed();
 
   void unregisterFile(FileEntryPtr file);
   FileIndex generateIndex();

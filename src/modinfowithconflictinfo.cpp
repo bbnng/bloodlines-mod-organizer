@@ -3,6 +3,7 @@
 #include "shared/fileentry.h"
 #include "shared/filesorigin.h"
 #include "utility.h"
+#include "vtmb/vtmbconflicts.h"
 #include <filesystem>
 
 #include "iplugingame.h"
@@ -153,7 +154,10 @@ ModInfoWithConflictInfo::Conflicts ModInfoWithConflictInfo::doConflictCheck() co
       }
 
       hasVisibleFiles   = true;
-      auto alternatives = file->getAlternatives();
+      // counts the same game file in other folders too (BLSE mod folders, ...)
+      const auto who =
+          vtmb::providers(*m_Core.directoryStructure(), *file, origin.getID());
+      const auto& alternatives = who.alternatives;
       if ((alternatives.size() == 0) ||
           std::find(dataIDs.begin(), dataIDs.end(), alternatives.back().originID()) !=
               dataIDs.end()) {
@@ -162,7 +166,7 @@ ModInfoWithConflictInfo::Conflicts ModInfoWithConflictInfo::doConflictCheck() co
       } else {
         // Get the archive data for the current mod
         DataArchiveOrigin archiveData;
-        if (file->getOrigin() == origin.getID())
+        if (who.origin == origin.getID())
           archiveData = file->getArchive();
         else {
           for (const auto& alt : alternatives) {
@@ -174,11 +178,11 @@ ModInfoWithConflictInfo::Conflicts ModInfoWithConflictInfo::doConflictCheck() co
         }
 
         // If this is not the origin then determine the correct overwrite
-        if (file->getOrigin() != origin.getID()) {
+        if (who.origin != origin.getID()) {
           FilesOrigin& altOrigin =
-              m_Core.directoryStructure()->getOriginByID(file->getOrigin());
+              m_Core.directoryStructure()->getOriginByID(who.origin);
           unsigned int altIndex = ModInfo::getIndex(ToQString(altOrigin.getName()));
-          if (!file->isFromArchive()) {
+          if (!who.archive) {
             if (!archiveData.isValid())
               conflicts.m_OverwrittenList.insert(altIndex);
             else
@@ -201,7 +205,7 @@ ModInfoWithConflictInfo::Conflicts ModInfoWithConflictInfo::doConflictCheck() co
             unsigned int altIndex = ModInfo::getIndex(altOriginName);
             if (!altInfo.isFromArchive()) {
               if (!archiveData.isValid()) {
-                if (origin.getPriority() > altOrigin.getPriority()) {
+                if (who.place(origin.getID()) > who.place(altInfo.originID())) {
                   conflicts.m_OverwriteList.insert(altIndex);
                 } else {
                   conflicts.m_OverwrittenList.insert(altIndex);

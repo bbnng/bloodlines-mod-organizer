@@ -380,6 +380,7 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
 
   // this is only returned on success
   InstallationResult result{IPluginInstaller::RESULT_SUCCESS};
+  m_KeptSettings = {};
 
   while (QDir(targetDirectory).exists()) {
     Settings& settings(Settings::instance());
@@ -431,6 +432,8 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
           settingsFile.close();
         }
 
+        m_KeptSettings = vtmb::keepSettings(targetDirectory);
+
         // remove the directory with all content, then recreate it empty
         shellDelete(QStringList(targetDirectory));
         if (!QDir().mkdir(targetDirectory)) {
@@ -448,6 +451,7 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
         }
         return result;
       } else if (overwriteDialog.action() == QueryOverwriteDialog::ACT_MERGE) {
+        m_KeptSettings = vtmb::keepSettings(targetDirectory);
         return result;
       } else /* if (overwriteDialog.action() == QueryOverwriteDialog::ACT_NONE) */
       {
@@ -552,6 +556,8 @@ InstallationResult InstallationManager::doInstall(ModInstallationInfo& info)
   settingsFile.setValue("author", info.author);
   settingsFile.setValue("uploader", info.uploader);
   settingsFile.setValue("uploaderUrl", info.uploaderUrl);
+
+  vtmb::finishInstall(targetDirectory, m_KeptSettings, settingsFile);
 
   if (!merge) {
     // this does not clear the list we have in memory but the mod is going to have to be

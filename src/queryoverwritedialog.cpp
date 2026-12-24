@@ -28,7 +28,21 @@ QueryOverwriteDialog::QueryOverwriteDialog(QWidget* parent, Backup b)
   ui->setupUi(this);
   ui->backupBox->setChecked(b == BACKUP_YES);
   QIcon icon = QApplication::style()->standardIcon(QStyle::SP_MessageBoxQuestion);
-  ui->iconLabel->setPixmap(icon.pixmap(128));
+  ui->iconLabel->setPixmap(icon.pixmap(64));
+
+  // a second copy of a Bloodlines mod holds the same folders again, so an update should
+  // replace the old one
+  ui->textBrowser->setHtml(
+      tr("<p>This mod is installed already. What would you like to do?</p>"
+         "<p><b>Replace:</b> For a new version <i>(recommended)</i>. The old files go, "
+         "your settings (.ini) stay.<br>"
+         "<b>Merge:</b> For an add-on or a fix. The new files are put over the old "
+         "ones.<br>"
+         "<b>Rename:</b> Install it as a separate mod with another name.</p>"));
+  resize(520, 215);
+  ui->renameBtn->setDefault(false);
+  ui->replaceBtn->setDefault(true);
+  ui->replaceBtn->setFocus();
 }
 
 QueryOverwriteDialog::~QueryOverwriteDialog()

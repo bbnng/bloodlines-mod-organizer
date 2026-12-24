@@ -11,8 +11,10 @@ namespace MOShared
 using namespace MOBase;
 
 FileRegister::FileRegister(boost::shared_ptr<OriginConnection> originConnection)
-    : m_OriginConnection(originConnection), m_NextIndex(0)
-{}
+    : m_OriginConnection(originConnection), m_NextIndex(0), m_Revision(0)
+{
+  changed();
+}
 
 bool FileRegister::indexValid(FileIndex index) const
 {
@@ -62,6 +64,7 @@ FileEntryPtr FileRegister::getFile(FileIndex index) const
 
 bool FileRegister::removeFile(FileIndex index)
 {
+  changed();
   std::scoped_lock lock(m_Mutex);
 
   if (index < m_Files.size()) {
@@ -80,6 +83,7 @@ bool FileRegister::removeFile(FileIndex index)
 
 void FileRegister::removeOrigin(FileIndex index, OriginID originID)
 {
+  changed();
   std::unique_lock lock(m_Mutex);
 
   if (index < m_Files.size()) {
@@ -101,6 +105,7 @@ void FileRegister::removeOrigin(FileIndex index, OriginID originID)
 
 void FileRegister::removeOriginMulti(std::set<FileIndex> indices, OriginID originID)
 {
+  changed();
   std::vector<FileEntryPtr> removedFiles;
 
   {
@@ -150,9 +155,16 @@ void FileRegister::removeOriginMulti(std::set<FileIndex> indices, OriginID origi
   }
 }
 
+void FileRegister::changed()
+{
+  static std::atomic<std::uint64_t> last = 0;
+  m_Revision                             = ++last;
+}
+
 void FileRegister::sortOrigins()
 {
   std::scoped_lock lock(m_Mutex);
+  changed();
 
   for (auto&& p : m_Files) {
     if (p) {

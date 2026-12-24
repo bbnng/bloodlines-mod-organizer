@@ -20,7 +20,7 @@ find_package(ZLIB REQUIRED)
 
 add_executable(organizer)
 set_target_properties(organizer PROPERTIES
-	OUTPUT_NAME "ModOrganizer"
+	OUTPUT_NAME "BloodlinesModOrganizer"
 	WIN32_EXECUTABLE TRUE)
 
 # disable translations because we want to be able to install somewhere else if
@@ -34,7 +34,7 @@ mo2_add_translations(organizer
 	SOURCES ${CMAKE_CURRENT_SOURCE_DIR})
 
 mo2_set_project_to_run_from_install(
-	organizer EXECUTABLE ${CMAKE_INSTALL_PREFIX}/${_bin}/ModOrganizer.exe)
+	organizer EXECUTABLE ${CMAKE_INSTALL_PREFIX}/${_bin}/BloodlinesModOrganizer.exe)
 
 target_link_libraries(organizer PRIVATE
 	Shlwapi Bcrypt
@@ -73,6 +73,8 @@ install(FILES $<TARGET_FILE:organizer> DESTINATION ${_bin})
 # install dependencies DLLs
 install(FILES $<TARGET_FILE:mo2::libbsarch> DESTINATION ${_bin}/dlls)
 install(FILES $<TARGET_FILE:7zip::7zip> DESTINATION ${_bin}/dlls)
+# not named in dlls.manifest, so it has to lie next to the program
+install(FILES $<TARGET_FILE:mo2::archive> DESTINATION ${_bin})
 
 # this may copy over the ones from uibase/usvfs
 # - when building with mob, this should not matter as the files should be identical
@@ -97,7 +99,7 @@ endif()
 
 mo2_deploy_qt(
 	DIRECTORY ${_bin}
-	BINARIES ModOrganizer.exe $<TARGET_FILE_NAME:mo2::uibase>)
+	BINARIES BloodlinesModOrganizer.exe $<TARGET_FILE_NAME:mo2::uibase>)
 
 # set source groups for VS
 mo2_add_filter(NAME src/application GROUPS

@@ -1,0 +1,132 @@
+#ifndef VTMB_VTMBGAME_H
+#define VTMB_VTMBGAME_H
+
+#include "vtmbsync.h"
+#include <mutex>
+#include <uibase/iplugindiagnose.h>
+#include <uibase/ipluginfilemapper.h>
+#include <uibase/iplugingame.h>
+#include <uibase/iplugininstallersimple.h>
+
+namespace vtmb
+{
+
+// the plugins that are part of the program, new objects each time
+std::vector<QObject*> createPlugins();
+
+class Game : public MOBase::IPluginGame,
+             public MOBase::IPluginDiagnose,
+             public MOBase::IPluginFileMapper
+{
+  Q_OBJECT;
+  Q_INTERFACES(MOBase::IPlugin MOBase::IPluginGame MOBase::IPluginDiagnose
+                   MOBase::IPluginFileMapper);
+
+public:
+  static const QString Name;
+
+  Sync* sync() const { return m_sync; }
+  QString modsFolderBackup() const;  // where originals from the game folder go
+
+  // IPlugin
+  bool init(MOBase::IOrganizer* organizer) override;
+  QString name() const override { return Name; }
+  QString author() const override;
+  QString description() const override;
+  MOBase::VersionInfo version() const override;
+  QList<MOBase::PluginSetting> settings() const override;
+
+  // IPluginGame
+  QString gameName() const override { return Name; }
+  void detectGame() override;
+  void initializeProfile(const QDir& directory, ProfileSettings settings) const override;
+  std::vector<std::shared_ptr<const MOBase::ISaveGame>>
+  listSaves(QDir folder) const override;
+  bool isInstalled() const override;
+  QIcon gameIcon() const override;
+  QDir gameDirectory() const override;
+  QDir dataDirectory() const override;
+  void setGamePath(const QString& path) override;
+  QDir documentsDirectory() const override;
+  QDir savesDirectory() const override;
+  QList<MOBase::ExecutableInfo> executables() const override;
+  QList<MOBase::ExecutableForcedLoadSetting> executableForcedLoads() const override;
+  QString steamAPPId() const override { return "2600"; }
+  void setGameVariant(const QString&) override {}
+  QString binaryName() const override { return "Vampire.exe"; }
+  QString gameShortName() const override { return "vampirebloodlines"; }
+  QString gameNexusName() const override { return "vampirebloodlines"; }
+  QStringList validShortNames() const override { return {"vtmb"}; }
+  QStringList iniFiles() const override;
+  int nexusModOrganizerID() const override { return 0; }
+  int nexusGameID() const override { return 437; }
+  bool looksValid(QDir const& dir) const override;
+  QString gameVersion() const override;
+  QString patchVersion() const;  // of the Unofficial Patch, empty without it
+  QString getLauncherName() const override { return {}; }
+
+  // IPluginDiagnose
+  std::vector<unsigned int> activeProblems() const override;
+  QString shortDescription(unsigned int key) const override;
+  QString fullDescription(unsigned int key) const override;
+  bool hasGuidedFix(unsigned int key) const override;
+  void startGuidedFix(unsigned int key) const override;
+
+  // IPluginFileMapper
+  MappingType mappings() const override;
+
+private:
+  enum Problem : unsigned int
+  {
+    NoPatch = 1,
+    NoBlse,
+    Requirements,
+    Order,
+    Doubled
+  };
+
+  QString contentFolder() const;  // Unofficial_Patch when it is there, else Vampire
+  bool patchInstalled() const;
+  void modsSwitched(const std::map<QString, MOBase::IModList::ModStates>& mods);
+  void afterRun();
+  void lookForProblems();
+
+  MOBase::IOrganizer* m_organizer = nullptr;
+  Sync* m_sync                    = nullptr;
+  QMainWindow* m_window           = nullptr;
+  QString m_path;
+
+  // the program asks for the problems on another thread, where the mod list must not be
+  // touched: they are looked for when something changed, and only handed out there
+  mutable std::mutex m_problemsMutex;
+  std::vector<unsigned int> m_problems;
+};
+
+class Installer : public MOBase::IPluginInstallerSimple
+{
+  Q_OBJECT;
+  Q_INTERFACES(MOBase::IPlugin MOBase::IPluginInstaller MOBase::IPluginInstallerSimple);
+
+public:
+  bool init(MOBase::IOrganizer* organizer) override;
+  QString name() const override { return "Bloodlines Installer"; }
+  QString author() const override;
+  QString description() const override;
+  MOBase::VersionInfo version() const override;
+  QList<MOBase::PluginSetting> settings() const override { return {}; }
+
+  unsigned int priority() const override { return 200; }  // before the general ones
+  bool isManualInstaller() const override { return false; }
+  bool
+  isArchiveSupported(std::shared_ptr<const MOBase::IFileTree> tree) const override;
+  EInstallResult install(MOBase::GuessedValue<QString>& modName,
+                         std::shared_ptr<MOBase::IFileTree>& tree, QString& version,
+                         int& nexusID) override;
+
+private:
+  MOBase::IOrganizer* m_organizer = nullptr;
+};
+
+}  // namespace vtmb
+
+#endif  // VTMB_VTMBGAME_H

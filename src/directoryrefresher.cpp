@@ -31,6 +31,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "settings.h"
 #include "shared/util.h"
 #include "utility.h"
+#include "vtmb/vtmbfiles.h"
 
 #include <gameplugins.h>
 
@@ -198,7 +199,19 @@ void DirectoryRefresher::cleanStructure(DirectoryEntry* structure)
     structure->removeFile(files[i]);
   }
 
-  static const wchar_t* dirs[] = {L"fomod"};
+  // licenses and readmes of the mods all lie at the top of the game folder: no conflicts
+  std::vector<std::wstring> documentation;
+  structure->forEachFile([&](const FileEntry& f) {
+    if (vtmb::isDocumentation(QString::fromStdWString(f.getName()))) {
+      documentation.push_back(f.getName());
+    }
+    return true;
+  });
+  for (const auto& f : documentation) {
+    structure->removeFile(f);
+  }
+
+  static const wchar_t* dirs[] = {L"fomod", L"docs", L"sdk"};
   for (int i = 0; i < sizeof(dirs) / sizeof(wchar_t*); ++i) {
     structure->removeDir(std::wstring(dirs[i]));
   }

@@ -4,6 +4,7 @@
 #include "organizerproxy.h"
 #include "report.h"
 #include "shared/appconfig.h"
+#include "vtmb/vtmbgame.h"
 #include <QAction>
 #include <QCoreApplication>
 #include <QDirIterator>
@@ -1074,6 +1075,11 @@ void PluginContainer::loadPlugins()
   unloadPlugins();
 
   for (QObject* plugin : QPluginLoader::staticInstances()) {
+    registerPlugin(plugin, "", nullptr);
+  }
+
+  // Bloodlines support is part of the program
+  for (QObject* plugin : vtmb::createPlugins()) {
     registerPlugin(plugin, "", nullptr);
   }
 

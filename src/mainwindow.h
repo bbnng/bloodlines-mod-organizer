@@ -36,6 +36,11 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "shared/fileregisterfwd.h"
 #include "systemtraymanager.h"
 
+namespace vtmb
+{
+class Game;
+}
+
 class Executable;
 class CategoryFactory;
 class OrganizerCore;
@@ -489,6 +494,7 @@ private slots:  // ui slots
   void readSettings();
 
   void setupModList();
+  void setupBloodlines(vtmb::Game* game);
 };
 
 #endif  // MAINWINDOW_H

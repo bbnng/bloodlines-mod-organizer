@@ -37,6 +37,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "modinfo.h"
 #include "plugincontainer.h"
 
+#include "vtmb/vtmbinstall.h"
+
 // contains installation result from the manager, internal class
 // for MO2 that is not forwarded to plugin
 class InstallationResult
@@ -361,6 +363,9 @@ private:
   // Map from entries in the tree that is used by the installer and absolute
   // paths to temporary files.
   std::map<std::shared_ptr<const MOBase::FileTreeEntry>, QString> m_CreatedFiles;
+
+  // settings of the version that is being replaced
+  vtmb::KeptSettings m_KeptSettings;
   std::set<QString> m_TempFilesToDelete;
 };
 

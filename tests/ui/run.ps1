@@ -1,14 +1,15 @@
 # Runs the finished program with the test plugin against a made-up game, on a hidden desktop.
 # Nothing of the real game is touched. Results: O:\test\results
+# -Starts n: starts the game n times and nothing else (0: only opens and closes the program)
 # -Saves: only the saves of a profile
 # -T another folder: several runs side by side (make the downloads with one normal run first)
-param([int]$Seconds=170,[string]$T='O:\test',[switch]$Saves)
+param([int]$Seconds=170,[string]$T='O:\test',[switch]$Saves,[int]$Starts=-1,[string]$Stage='O:\build\stage')
 $ErrorActionPreference='Stop'; $app="$T\app"; $g="$T\game"; $z='O:\test\zips'; $r="$T\results"
 $P=$env:BMO_TEST_MODS
 if(Get-Process BloodlinesModOrganizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app\*" }){ 'the program is running; nothing done'; exit 3 }
 foreach($d in $g,$r,"$app\mods","$app\profiles","$app\overwrite","$app\downloads","$app\logs","$app\copy of the normal saves"){ if(Test-Path $d){ Remove-Item $d -Recurse -Force } }
 New-Item -ItemType Directory -Force $g,$r,$z,$app | Out-Null
-robocopy O:\build\stage $app /E /NFL /NDL /NJH /NJS /NP /XO | Out-Null
+robocopy $Stage $app /E /NFL /NDL /NJH /NJS /NP /XO | Out-Null
 Copy-Item O:\build\uitest\bmo_uitest.dll "$app\plugins\" -Force
 # the game
 function W($f,$t){ New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f,$t) }
@@ -44,6 +45,7 @@ public static class HD {
  public static int Start(string cmd,string dir){ if(desk==IntPtr.Zero) desk=CreateDesktopW("bmouitest"+System.Diagnostics.Process.GetCurrentProcess().Id,IntPtr.Zero,IntPtr.Zero,0,0x10000000,IntPtr.Zero); SI s=new SI(); s.cb=Marshal.SizeOf(typeof(SI)); s.desk="bmouitest"+System.Diagnostics.Process.GetCurrentProcess().Id; PI p; if(!CreateProcessW(null,cmd,IntPtr.Zero,IntPtr.Zero,false,0,IntPtr.Zero,dir,ref s,out p)) throw new Exception("start "+Marshal.GetLastWin32Error()); return p.pid; }
 }
 "@
+if($Starts -ge 0){ $env:BMO_TEST_STARTS="$Starts" } else { Remove-Item Env:BMO_TEST_STARTS -ErrorAction SilentlyContinue }
 $env:BMO_TEST_ZIPS=($z -replace '\\','/'); $env:BMO_TEST_RESULTS=($r -replace '\\','/')
 $t0=Get-Date; $p=Get-Process -Id ([HD]::Start("`"$app\BloodlinesModOrganizer.exe`" --multiple",$app)); $null=$p.Handle
 while(!$p.HasExited -and ((Get-Date)-$t0).TotalSeconds -lt $Seconds){ Start-Sleep -Milliseconds 300 }

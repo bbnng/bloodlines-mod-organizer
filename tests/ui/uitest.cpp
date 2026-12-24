@@ -86,7 +86,7 @@ bool UiTest::install(const QString& zip, const QString& name)
 void UiTest::run()
 {
   // a dialog nobody expects must not hold the test up for ever
-  QTimer::singleShot(150000, this, [this] {
+  QTimer::singleShot(qEnvironmentVariableIsSet("BMO_TEST_REAL") ? 400000 : 150000, this, [this] {
     if (auto* w = QApplication::activeModalWidget()) { shot(w, "stuck"); say("STUCK at " + w->windowTitle()); }
     say(QString("time is up: %1 checks, %2 failed").arg(m_checks).arg(m_failed)); m_out.close(); TerminateProcess(GetCurrentProcess(), 5);
   });
@@ -102,12 +102,29 @@ void UiTest::run()
     shot(m_window, "real_1");
     auto* run = m_window->findChild<QAbstractButton*>("startButton");
     QTimer::singleShot(20000, this, [this] { shot(m_window, "real_2"); });
-    if (m_o->profile()->localSavesEnabled()) answer("Begin without saves", "real_question");
-    QElapsedTimer t; t.start(); run->click();
-    until([&] { return run->isEnabled(); }, 105000); wait(2500);
-    say("the program waited " + QString::number(t.elapsed() / 1000) + " s for the game");
+    if (m_o->profile()->localSavesEnabled()) answer(qEnvironmentVariable("BMO_TEST_SAVES_ANSWER", "Begin without saves"), "real_question");
+    for (int i = 0; i < std::max(1, qEnvironmentVariableIntValue("BMO_TEST_RUNS")); ++i) {
+      QElapsedTimer t; t.start(); run->click();
+      until([&] { return run->isEnabled(); }, 115000); wait(2500);
+      say("start " + QString::number(i + 1) + ": the program waited " + QString::number(t.elapsed() / 1000) + " s for the game");
+    }
     for (QDirIterator it(m_o->overwritePath(), QDir::Files, QDirIterator::Subdirectories); it.hasNext();) say("in Overwrite: " + it.next());
     shot(m_window, "real_3"); say("done"); m_out.close(); g_quitWanted = true; m_window->close();
+    QTimer::singleShot(8000, qApp, [] { TerminateProcess(GetCurrentProcess(), 6); });
+    return;
+  }
+
+  // many starts in a row, or none at all: does every one arrive in the game?
+  if (qEnvironmentVariableIsSet("BMO_TEST_STARTS")) {
+    const int n = qEnvironmentVariableIntValue("BMO_TEST_STARTS"); const QString log = m_game + "/Bin/loader/blse/blse.log", made = m_o->overwritePath() + "/Bin/loader/blse/blse.log"; int bad = 0; qint64 slowest = 0; DWORD code = 0;
+    for (int i = 0; i < n; ++i) {
+      QFile::remove(log); QFile::remove(made); QElapsedTimer t; t.start();
+      if (const HANDLE h = m_o->startApplication(m_game + "/Vampire.exe", {"-look"}); h != INVALID_HANDLE_VALUE) m_o->waitForApplication(h, false, &code); else say("        not started at all");
+      if (!until([&] { return (text(log) + text(made)).contains("skin patch"); }, 700)) { ++bad; say(QString("        start %1 did not arrive, exit code 0x%2").arg(i).arg(code, 0, 16)); }
+      slowest = std::max(slowest, t.elapsed());
+    }
+    if (n) check(bad == 0, QString("%1 starts, %2 did not arrive, the slowest took %3 ms").arg(n).arg(bad).arg(slowest)); else wait(1500);
+    say(QString("%1 checks, %2 failed").arg(m_checks).arg(m_failed)); m_out.close(); g_quitWanted = true; m_window->close();
     QTimer::singleShot(8000, qApp, [] { TerminateProcess(GetCurrentProcess(), 6); });
     return;
   }
@@ -281,6 +298,10 @@ void UiTest::run()
     if (auto h = m_o->startApplication(m_game + "/Vampire.exe", {"-look"}); h != INVALID_HANDLE_VALUE) m_o->waitForApplication(h, true);
     wait(1000);
     check(text(blse + "blse.log").contains("-game Unofficial_Patch -look"), "Vampire.exe started directly gets -game Unofficial_Patch too");
+    if (auto h = m_o->startApplication(m_game + "/Vampire.exe", {"-find"}); h != INVALID_HANDLE_VALUE) m_o->waitForApplication(h, true);
+    wait(1000);
+    const QString found = text(blse + "blse.log").mid(text(blse + "blse.log").indexOf("find ")); say(found);
+    check(found.contains("save\\made.sav: made.sav/5/0\n") && found.contains("skin_a\\mod.ini: mod.ini/") && found.contains("skin_a\\nothing.ini: error 2\n") && found.contains("no_folder\\nothing.txt: error 3\n") && found.contains("removed.sav: error 2\n"), "searches find what is there and nothing else");
   }
 
   // ---- warnings

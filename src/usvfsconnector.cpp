@@ -155,7 +155,7 @@ UsvfsConnector::UsvfsConnector()
   usvfsSetCrashDumpPath(params, dumpPath.c_str());
   usvfsSetProcessDelay(params, delay.count());
 
-  usvfsInitLogging(false);
+  usvfsInitLoggingFor(instance.c_str());
 
   log::debug("initializing usvfs:\n"
              " . instance: {}\n"

@@ -26,6 +26,14 @@ function Run {
   if ($LASTEXITCODE -ne 0) { throw "$exe ended with code $LASTEXITCODE" }
 }
 
+# vcpkg renames folders it has just unpacked, which fails now and then while a virus scanner
+# still looks at them. What is already built is kept, so another try goes on from there.
+function Retry([scriptblock]$what) {
+  for ($try = 1; ; $try++) {
+    try { & $what; return } catch { if ($try -ge 4) { throw }; Write-Warning "$_ - trying again"; Start-Sleep 5 }
+  }
+}
+
 # the newest Visual Studio
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | ConvertFrom-Json
 if (!$vs) { throw 'No Visual Studio with C++ found.' }
@@ -67,19 +75,19 @@ function Get-Qt {
 function Build-Libraries {
   $common = @('install', '--triplet', 'x64-windows-static-md', '--host-triplet', 'x64-windows-static-md',
     "--overlay-triplets=$own\triplets", '--clean-after-build')
-  Run "$vcpkg\vcpkg.exe" @common "--overlay-ports=$own\ports" "--x-manifest-root=$own" "--x-install-root=$build\vcpkg_installed"
+  Retry { Run "$vcpkg\vcpkg.exe" @common "--overlay-ports=$own\ports" "--x-manifest-root=$own" "--x-install-root=$build\vcpkg_installed" }
   # uibase is built from source (the prebuilt one is older than the main program)
-  Run "$vcpkg\vcpkg.exe" @common '--x-feature=standalone' "--x-manifest-root=$repos\modorganizer-uibase" "--x-install-root=$build\vcpkg_uibase"
+  Retry { Run "$vcpkg\vcpkg.exe" @common '--x-feature=standalone' "--x-manifest-root=$repos\modorganizer-uibase" "--x-install-root=$build\vcpkg_uibase" }
 }
 
 # our build of the virtual file system, 64 and 32 bit in one folder
 function Build-Usvfs {
   foreach ($a in @('64', 'x64', 'x64-windows-static-md', 'MultiThreadedDLL'), @('32', 'Win32', 'x86-windows-static', 'MultiThreaded')) {
     $dir = "$build\usvfs$($a[0])"
-    Run cmake -S "$repos\usvfs" -B $dir -G $generator -A $a[1] "-DCMAKE_TOOLCHAIN_FILE=$vcpkg\scripts\buildsystems\vcpkg.cmake" `
+    Retry { Run cmake -S "$repos\usvfs" -B $dir -G $generator -A $a[1] "-DCMAKE_TOOLCHAIN_FILE=$vcpkg\scripts\buildsystems\vcpkg.cmake" `
       "-DVCPKG_TARGET_TRIPLET=$($a[2])" -DVCPKG_HOST_TRIPLET=x64-windows-static-md "-DVCPKG_OVERLAY_PORTS=$own\ports-usvfs" `
       "-DVCPKG_OVERLAY_TRIPLETS=$own\triplets" "-DVCPKG_INSTALLED_DIR=$build\vcpkg_usvfs$($a[0])" -DBUILD_TESTING=OFF `
-      "-DCMAKE_MSVC_RUNTIME_LIBRARY=$($a[3])" '-DCMAKE_CXX_FLAGS=/EHsc /MP /W4 /DWIN32 /D_WINDOWS' "-DCMAKE_INSTALL_PREFIX=$build\usvfs_install"
+      "-DCMAKE_MSVC_RUNTIME_LIBRARY=$($a[3])" '-DCMAKE_CXX_FLAGS=/EHsc /MP /W4 /DWIN32 /D_WINDOWS' "-DCMAKE_INSTALL_PREFIX=$build\usvfs_install" }
     Run cmake --build $dir --config Release
     Run cmake --install $dir --config Release
   }

@@ -46,7 +46,9 @@ jobs:
             C:\bmo\vcpkg_cache
             C:\bmo\tools\qt
           key: libraries-${{ hashFiles('packaging/vcpkg/**', 'packaging/sources.txt', 'packaging/get_qt.sh') }}
-          restore-keys: libraries-
+          restore-keys: |
+            libraries-${{ hashFiles('packaging/vcpkg/**', 'packaging/sources.txt', 'packaging/get_qt.sh') }}
+            libraries-
 
       - name: Sources
         shell: pwsh
@@ -67,13 +69,14 @@ jobs:
         run: packaging/build.ps1 -Step usvfs
 
       - name: Keep downloads and libraries for the next run
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: always() && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             C:\bmo\vcpkg_cache
             C:\bmo\tools\qt
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          # what a failed run has built is kept too, under a name of its own
+          key: ${{ steps.cache.outputs.cache-primary-key }}${{ job.status != 'success' && format('-part-{0}', github.run_id) || '' }}
 
       - name: Program
         shell: pwsh

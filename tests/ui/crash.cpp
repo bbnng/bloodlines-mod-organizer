@@ -29,7 +29,9 @@ static void writeStack(const char* why, CONTEXT ctx)
   fflush(f);
   const HANDLE p = GetCurrentProcess();
   SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
-  SymInitializeW(p, L"O:\\build\\modorganizer\\src;O:\\build\\install\\pdb;O:\\build\\uitest;O:\\build\\bmo_uitest", TRUE);
+  wchar_t symbols[2048] = L"";  // set by run.ps1
+  GetEnvironmentVariableW(L"BMO_TEST_SYMBOLS", symbols, 2048);
+  SymInitializeW(p, symbols, TRUE);
   STACKFRAME64 s = {};
   s.AddrPC.Offset = ctx.Rip; s.AddrFrame.Offset = ctx.Rbp; s.AddrStack.Offset = ctx.Rsp;
   s.AddrPC.Mode = s.AddrFrame.Mode = s.AddrStack.Mode = AddrModeFlat;

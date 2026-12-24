@@ -95,7 +95,7 @@ void UiTest::run()
   auto* list = m_o->modList();
   auto exists = [&](const QString& f) { return QFileInfo::exists(f); };
 
-  // the real game (tools/realrun): only look, press Run, wait for the end
+  // a real game: only look, press Run, wait for the end
   if (qEnvironmentVariableIsSet("BMO_TEST_REAL")) {
     auto shown = [&](const char* tree) { QStringList l; if (auto* t = m_window->findChild<QTreeWidget*>(tree)) for (int i = 0; i < t->topLevelItemCount(); ++i) { QStringList c; for (int k = 0; k < t->columnCount(); ++k) c << t->topLevelItem(i)->text(k); l << "  " + c.join(" | "); } return l.join("\n"); };
     say("BLSE mods:\n" + shown("blseOrder") + "\nloader:\n" + shown("blseLoader"));
@@ -321,7 +321,7 @@ void UiTest::run()
     connect(&closer, &QTimer::timeout, this, [&] { if (auto* w = QApplication::activeModalWidget()) { if (auto* d = qobject_cast<QMessageBox*>(w)) { shot(d, "8_hostile_" + kind); d->reject(); d->close(); } else if (auto* d2 = qobject_cast<QDialog*>(w); d2 && !w->inherits("QProgressDialog")) { shot(w, "8_hostile_" + kind); d2->reject(); } } });
     closer.start(); try { m_o->installMod(m_zips + "/hostile_" + kind + ".zip", "Hostile " + kind); } catch (const std::exception& e) { say("        refused: " + QString::fromLocal8Bit(e.what()).simplified().left(150)); } wait(500); closer.stop();
     QStringList out, bad; for (QDirIterator it(QFileInfo(m_game).absolutePath(), {"bmo_escaped*"}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) out << it.next();
-    for (auto* f : {"C:/bmo_escaped.txt", "O:/bmo_escaped.txt"}) if (exists(f)) out << f;
+    for (auto* f : {QString("C:/bmo_escaped.txt"), QCoreApplication::applicationDirPath().left(3) + "bmo_escaped.txt"}) if (exists(f)) out << f;
     for (auto& f : out) if (!f.contains("/mods/Hostile ")) bad << f;
     say("        " + kind + ": " + (out.isEmpty() ? QString("nothing written") : out.join(" ")));
     check(bad.isEmpty(), "a download cannot write outside its own mod folder (" + kind + ") " + bad.join(" "));

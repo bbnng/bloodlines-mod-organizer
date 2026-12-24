@@ -1,19 +1,23 @@
 # Runs the finished program with the test plugin against a made-up game, on a hidden desktop.
-# Nothing of the real game is touched. Results: O:\test\results
+# Nothing of a real game is touched. Results: <Root>\test\results
+# Build first (packaging\build.ps1, same Root), then tests\ui\game\build.bat.
+# <Root>\test\zips needs these mods, all from the releases on github.com/bbnng (not for -Starts):
+#   BLSE-0.8.4, EngineFixes-1.4.1, EngineFixes-1.5, MemoryLimitExpansion-1.3, GiltUI-1.1, GiltUI-1.2,
+#   DeadWeight-0.8.7, AuspexAudio-1.0.1, Interactive_Lockpicking-1.1
 # -Starts n: starts the game n times and nothing else (0: only opens and closes the program)
 # -Saves: only the saves of a profile
 # -T another folder: several runs side by side (make the downloads with one normal run first)
-param([int]$Seconds=170,[string]$T='O:\test',[switch]$Saves,[int]$Starts=-1,[string]$Stage='O:\build\stage')
-$ErrorActionPreference='Stop'; $app="$T\app"; $g="$T\game"; $z='O:\test\zips'; $r="$T\results"
-$P=$env:BMO_TEST_MODS
+param([int]$Seconds=170,[string]$T='',[switch]$Saves,[int]$Starts=-1,[string]$Stage='',[string]$Root=$(if($env:BMO_ROOT){$env:BMO_ROOT}else{'C:\bmo'}))
+$Root=$Root.TrimEnd('\'); if(!$T){ $T="$Root\test" }; if(!$Stage){ $Stage="$Root\dist\Bloodlines Mod Organizer" }
+$ErrorActionPreference='Stop'; $app="$T\app"; $g="$T\game"; $z="$Root\test\zips"; $r="$T\results"
 if(Get-Process BloodlinesModOrganizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app\*" }){ 'the program is running; nothing done'; exit 3 }
 foreach($d in $g,$r,"$app\mods","$app\profiles","$app\overwrite","$app\downloads","$app\logs","$app\copy of the normal saves"){ if(Test-Path $d){ Remove-Item $d -Recurse -Force } }
 New-Item -ItemType Directory -Force $g,$r,$z,$app | Out-Null
 robocopy $Stage $app /E /NFL /NDL /NJH /NJS /NP /XO | Out-Null
-Copy-Item O:\build\uitest\bmo_uitest.dll "$app\plugins\" -Force
+Copy-Item $Root\build\uitest\bmo_uitest.dll "$app\plugins\" -Force
 # the game
 function W($f,$t){ New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f,$t) }
-New-Item -ItemType Directory -Force $g | Out-Null; Copy-Item O:\build\fakegame\Vampire.exe $g; W "$g\Vampire\cfg\config.cfg" ''; W "$g\Vampire\materials\test\skin.vmt" 'game'
+New-Item -ItemType Directory -Force $g | Out-Null; Copy-Item $Root\build\fakegame\Vampire.exe $g; W "$g\Vampire\cfg\config.cfg" ''; W "$g\Vampire\materials\test\skin.vmt" 'game'
 W "$g\Unofficial_Patch\gameinfo.txt" 'Hint "Unofficial Patch 12.0: Bug Fixes and Restored Content."'; W "$g\Unofficial_Patch\cfg\config.cfg" "volume `"1`"`r`n"
 W "$g\Unofficial_Patch\save\quick.sav" 'x'; W "$g\Unofficial_Patch\materials\test\skin.vmt" 'patch'
 foreach($v in 'ant2684-fixes-adjustments','wesp-fixes','vtmb-tweaks'){ W "$g\Bin\loader\$v.vtm" 'x' }
@@ -23,7 +27,7 @@ W "$m\sleeper\blse\scripts\s.py" ''
 $lo="# my own notes`r`n`r`nold_friend # the first one`r`n-sleeper`r`n# below: later`r`n-gone_mod`r`n"; W "$m\loadorder.txt" $lo; if(!(Test-Path "$z\loadorder_start.txt")){ W "$z\loadorder_start.txt" $lo }
 if($Saves){ foreach($f in 'gone.sav','hidden.sav','quick.tga'){ W "$g\Unofficial_Patch\save\$f" "normal $f" }; $env:BMO_TEST_SAVES='1' } else { Remove-Item Env:BMO_TEST_SAVES -ErrorAction SilentlyContinue }
 # downloads
-foreach($f in "BLSE (clean repo)\build\release\BLSE-0.8.4.zip","Engine Fixes CLEAN\dist\EngineFixes-1.4.1.zip","Engine Fixes CLEAN\dist\EngineFixes-1.5.zip","Memory Limit Expansion CLEAN\dist\MemoryLimitExpansion-1.3.zip","BloodUI\Clean\dist\GiltUI-1.1.zip","BloodUI\Clean\dist\GiltUI-1.2.zip","Jolt Physics\Release\dist\DeadWeight-0.8.7.zip","Sound Engine\Release\dist\AuspexAudio-1.0.1.zip","Interactive Lockpicking RELEASE\dist\Interactive_Lockpicking-1.1.zip"){ if(!(Test-Path "$z\$(Split-Path $f -Leaf)")){ Copy-Item "$P\$f" $z } }
+if($Starts -lt 0){ foreach($f in 'BLSE-0.8.4','EngineFixes-1.4.1','EngineFixes-1.5','MemoryLimitExpansion-1.3','GiltUI-1.1','GiltUI-1.2','DeadWeight-0.8.7','AuspexAudio-1.0.1','Interactive_Lockpicking-1.1'){ if(!(Test-Path "$z\$f.zip")){ "missing: $z\$f.zip"; exit 2 } } }
 function Zip($name,$files){ $s="$T\pack"; if(Test-Path $s){ Remove-Item $s -Recurse -Force }; foreach($k in $files.Keys){ W "$s\$k" $files[$k] }; if(Test-Path "$z\$name"){ Remove-Item "$z\$name" }; Compress-Archive "$s\*" "$z\$name"; Remove-Item $s -Recurse -Force }
 if(!(Test-Path "$z\needy.zip")){
  Zip 'skin_a.zip' @{'skin_a\mod.ini'="[mod]`r`nname = Skin A`r`n";'skin_a\materials\test\skin.vmt'='a';'readme.txt'='a'}
@@ -46,6 +50,7 @@ public static class HD {
 }
 "@
 if($Starts -ge 0){ $env:BMO_TEST_STARTS="$Starts" } else { Remove-Item Env:BMO_TEST_STARTS -ErrorAction SilentlyContinue }
+$env:BMO_TEST_SYMBOLS="$Root\build\modorganizer\src;$Root\build\install\pdb;$Root\build\uitest;$Root\build\bmo_uitest"
 $env:BMO_TEST_ZIPS=($z -replace '\\','/'); $env:BMO_TEST_RESULTS=($r -replace '\\','/')
 $t0=Get-Date; $p=Get-Process -Id ([HD]::Start("`"$app\BloodlinesModOrganizer.exe`" --multiple",$app)); $null=$p.Handle
 while(!$p.HasExited -and ((Get-Date)-$t0).TotalSeconds -lt $Seconds){ Start-Sleep -Milliseconds 300 }

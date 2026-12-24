@@ -315,6 +315,9 @@ int MOApplication::setup(MOMultiProcess& multiProcess, bool forceSelect)
   m_core->updateModInfoFromDisc();
   m_core->setCurrentProfile(m_instance->profileName());
 
+  // also without a window, while a command line runs something
+  setReady(true);
+
   return 0;
 }
 
@@ -322,6 +325,9 @@ int MOApplication::run(MOMultiProcess& multiProcess)
 {
   // checking command line
   TimeThis tt("MOApplication::run()");
+
+  // the window comes first
+  setReady(false);
 
   // show splash
   tt.start("MOApplication::doOneRun() splash");
@@ -373,7 +379,9 @@ int MOApplication::run(MOMultiProcess& multiProcess)
 
     tt.stop();
 
+    setReady(true);
     res = exec();
+    setReady(false);
     mainWindow.close();
 
     // main window is about to be destroyed
@@ -386,9 +394,34 @@ int MOApplication::run(MOMultiProcess& multiProcess)
   return res;
 }
 
+void MOApplication::setReady(bool ready)
+{
+  m_ready = ready;
+
+  if (!ready) {
+    return;
+  }
+
+  // queued: they are handled by the event loop, not in the middle of the startup
+  for (const auto& message : std::exchange(m_waiting, {})) {
+    QMetaObject::invokeMethod(
+        this,
+        [this, message] {
+          externalMessage(message);
+        },
+        Qt::QueuedConnection);
+  }
+}
+
 void MOApplication::externalMessage(const QString& message)
 {
   log::debug("received external message '{}'", message);
+
+  if (!m_ready) {
+    log::debug("still starting, the message has to wait");
+    m_waiting.push_back(message);
+    return;
+  }
 
   MOShortcut moshortcut(message);
 
@@ -404,14 +437,8 @@ void MOApplication::externalMessage(const QString& message)
       }
     }
   } else if (isNxmLink(message)) {
-    if (m_core == nullptr) {
-      // This can happen if MO2 is started with the --pick option and no instance has
-      // been selected yet.
-      reportError(tr("You need to select an instance before trying to download mods."));
-    } else {
-      MessageDialog::showMessage(tr("Download started"), qApp->activeWindow(), false);
-      m_core->downloadRequestedNXM(message);
-    }
+    MessageDialog::showMessage(tr("Download started"), qApp->activeWindow(), false);
+    m_core->downloadRequestedNXM(message);
   } else {
     cl::CommandLine cl;
 
@@ -522,6 +549,7 @@ void MOApplication::resetForRestart()
 {
   LogModel::instance().clear();
   ResetExitFlag();
+  setReady(false);
 
   // make sure the log file isn't locked in case MO was restarted and
   // the previous instance gets deleted

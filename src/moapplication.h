@@ -87,6 +87,13 @@ private:
   std::unique_ptr<PluginContainer> m_plugins;
   std::unique_ptr<OrganizerCore> m_core;
 
+  // messages of other processes that came while there was nothing to handle them
+  // yet: during startup, a restart or the choice of an instance
+  bool m_ready = false;
+  QStringList m_waiting;
+
+  void setReady(bool ready);
+
   void externalMessage(const QString& message);
   std::shared_ptr<Instance> getCurrentInstance(bool forceSelect);
   std::optional<int> setupInstanceLoop(Instance& currentInstance, PluginContainer& pc);

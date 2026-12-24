@@ -7,6 +7,9 @@
 static const char s_Key[]  = "bmo-7c0e5b52-61f4-4a0b-9d5e-2f5b0c0a9e11";
 static const int s_Timeout = 5000;
 
+// how long the other process may be busy with its own start before it reads a message
+static const int s_ReadTimeout = 60000;
+
 using MOBase::reportError;
 
 MOMultiProcess::MOMultiProcess(bool allowMultiple, QObject* parent)
@@ -56,7 +59,8 @@ void MOMultiProcess::sendMessage(const QString& message)
     }
 
     // other process may be just starting up
-    socket.connectToServer(s_Key, QIODevice::WriteOnly);
+    // also for reading: only then waitForDisconnected() works
+    socket.connectToServer(s_Key, QIODevice::ReadWrite);
     connected = socket.waitForConnected(s_Timeout);
   }
 
@@ -74,8 +78,12 @@ void MOMultiProcess::sendMessage(const QString& message)
     }
   }
 
-  socket.disconnectFromServer();
-  socket.waitForDisconnected();
+  // the receiver hangs up when it has read everything; hanging up here before that
+  // loses the message
+  if (!socket.waitForDisconnected(s_ReadTimeout)) {
+    MOBase::log::error("the running process did not read the message");
+    socket.disconnectFromServer();
+  }
 }
 
 void MOMultiProcess::receiveMessage()
@@ -85,7 +93,8 @@ void MOMultiProcess::receiveMessage()
     return;
   }
 
-  if (!socket->waitForReadyRead(s_Timeout)) {
+  // waitForReadyRead() waits for more when everything is there already
+  if (socket->bytesAvailable() <= 0 && !socket->waitForReadyRead(s_Timeout)) {
     // check if there are bytes available; if so, it probably means the data was
     // already received by the time waitForReadyRead() was called and the
     // connection has been closed

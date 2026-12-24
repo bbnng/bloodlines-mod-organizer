@@ -7,7 +7,7 @@ $P=$env:BMO_TEST_MODS
 if(Get-Process BloodlinesModOrganizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app\*" }){ 'the program is running; nothing done'; exit 3 }
 foreach($d in $g,$r,"$app\mods","$app\profiles","$app\overwrite","$app\downloads"){ if(Test-Path $d){ Remove-Item $d -Recurse -Force } }
 New-Item -ItemType Directory -Force $g,$r,$z,$app | Out-Null
-robocopy O:\app $app /E /NFL /NDL /NJH /NJS /NP /XO | Out-Null
+robocopy O:\build\stage $app /E /NFL /NDL /NJH /NJS /NP /XO | Out-Null
 Copy-Item O:\build\uitest\bmo_uitest.dll "$app\plugins\" -Force
 # the game
 function W($f,$t){ New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f,$t) }

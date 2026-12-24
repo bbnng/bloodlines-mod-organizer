@@ -265,6 +265,9 @@ void UiTest::run()
     QStringList left; for (QDirIterator it(mods + "/../overwrite", QDir::Files, QDirIterator::Subdirectories); it.hasNext();) left << it.next().section("/overwrite/", 1);
     check(left.isEmpty(), "nothing is left in Overwrite " + left.join(" "));
     check(!exists(blse + "mods/giltui"), "no mod files in the real game folder");
+    if (auto h = m_o->startApplication(m_game + "/Vampire.exe", {"-look"}); h != INVALID_HANDLE_VALUE) m_o->waitForApplication(h, true);
+    wait(1000);
+    check(text(blse + "blse.log").contains("-game Unofficial_Patch -look"), "Vampire.exe started directly gets -game Unofficial_Patch too");
   }
 
   // ---- warnings

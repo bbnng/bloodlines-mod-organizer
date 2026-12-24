@@ -18,6 +18,7 @@ int main(int argc, char** argv)
   if (h != INVALID_HANDLE_VALUE) { do if (d.cFileName[0] != '.') fprintf(out, "mod %s\n", d.cFileName); while (FindNextFileA(h, &d)); FindClose(h); }
   fprintf(out, "skin %s\n", get("Unofficial_Patch\\materials\\test\\skin.vmt").c_str());
   fprintf(out, "blse.vtm %d\n", (int)GetFileAttributesA("Bin\\loader\\blse.vtm") != -1);
+  if (strstr(cmd, "-look")) { fclose(out); return 0; }
   if (second) { Sleep(2500); put("Unofficial_Patch\\save\\second.sav", "from the second process"); fprintf(out, "end\n"); fclose(out); return 0; }
   CreateDirectoryA("maps", nullptr); put("maps\\x.bspnul", "");
   CreateDirectoryA("Bin\\loader\\blse\\cache", nullptr); put("Bin\\loader\\blse\\cache\\merged.bin", "x");

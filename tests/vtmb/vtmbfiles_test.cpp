@@ -185,6 +185,14 @@ static void settings()
   EQ(mergeSettings(next, old, old), next); EQ(mergeSettings(next, old, {}), next); EQ(mergeSettings({}, old, mine), mine);
 }
 
+static void start()
+{
+  const QString f = "Unofficial_Patch";
+  EQ(withGameFolder("", f).toUtf8(), "-game Unofficial_Patch"); EQ(withGameFolder("-window +map x", f).toUtf8(), "-game Unofficial_Patch -window +map x");
+  EQ(withGameFolder("-novid -game Vampire", f).toUtf8(), "-novid -game Vampire"); EQ(withGameFolder("-GAME \"My Mod\"", f).toUtf8(), "-GAME \"My Mod\"");
+  EQ(withGameFolder("-launcher", f).toUtf8(), "-launcher"); EQ(withGameFolder("-gamepad", f).toUtf8(), "-game Unofficial_Patch -gamepad"); EQ(withGameFolder("-window", "").toUtf8(), "-window");
+}
+
 static void real(const QString& vtm)
 {
   if (QFileInfo::exists(vtm)) std::printf("blse.vtm version: \"%s\"\n", qPrintable(blseVersion(vtm)));
@@ -192,7 +200,7 @@ static void real(const QString& vtm)
 
 int main(int argc, char** argv)
 {
-  versions(); manifest(); loadOrder(); sync(); requirements(); files(); downloads(); settings();
+  versions(); manifest(); loadOrder(); sync(); requirements(); files(); downloads(); settings(); start();
   if (argc > 1) real(QString::fromLocal8Bit(argv[1]));
   std::printf("%d checks, %d failed\n", checks, failed);
   return failed != 0;

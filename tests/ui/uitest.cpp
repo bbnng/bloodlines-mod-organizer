@@ -5,6 +5,7 @@
 #include <QApplication>
 #include <QDialog>
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFileInfo>
@@ -197,9 +198,10 @@ void UiTest::run()
   shot(m_window, "5_after");
 
   // ---- update mods: the player's settings stay
+  QString ini;
   {
     // the game made this one, the download has none
-    const QString ini = mods + "/GiltUI/Bin/loader/blse/mods/giltui/giltui.ini";
+    ini = mods + "/GiltUI/Bin/loader/blse/mods/giltui/giltui.ini";
     auto write = [](const QString& file, const QString& t) { QFile f(file); (void)f.open(QIODevice::WriteOnly); f.write(t.toUtf8()); };
     write(ini, "[giltui]\r\nscale = 1.25\r\n");
     answer("Replace", "6_replace");
@@ -219,6 +221,34 @@ void UiTest::run()
     check(after.count('=') > keys, "the new version's settings are there");
     wait(800);
     for (auto* n : {"GiltUI", "Engine Fixes"}) if (auto* mod = list->getMod(n)) say(QString("        %1 version %2").arg(n, mod->version().displayString()));
+  }
+
+  // ---- run the (made-up) game with the Run button
+  {
+    const QString before = text(m_game + "/Bin/loader/blse/mods/loadorder.txt"), blse = m_game + "/Bin/loader/blse/";
+    auto* run = m_window->findChild<QAbstractButton*>("startButton");
+    QElapsedTimer t; t.start();
+    QTimer::singleShot(1500, this, [this] { if (auto* w = QApplication::activeModalWidget()) shot(w, "7_running"); else shot(m_window, "7_running"); });
+    run->click();
+    until([&] { return exists(m_game + "/Unofficial_Patch/save/second.sav") && run->isEnabled(); }, 15000);
+    const qint64 ms = t.elapsed(); wait(1500);
+    const QString one = text(blse + "blse.log"), two = text(blse + "blse_server.log");
+    say("the game took " + QString::number(ms) + " ms\n" + one + "----\n" + two + "----");
+    check(one.contains("-game") && one.contains("Unofficial_Patch"), "the game starts with -game Unofficial_Patch");
+    check(one.contains("blse.vtm 1") && one.contains("mod giltui") && one.contains("skin loose"), "the game sees the mods");
+    check(two.contains("blse.vtm 1") && two.contains("mod giltui") && two.contains("end"), "so does its second process (Memory Limit Expansion)");
+    const auto vtm = [](const QString& log) { QStringList l; for (auto& s : log.split('\n')) if (s.startsWith("vtm ")) l << s.mid(4).trimmed(); return l; };
+    QStringList shown; if (auto* l = m_window->findChild<QTreeWidget*>("blseLoader")) for (int i = 0; i < l->topLevelItemCount(); ++i) shown << l->topLevelItem(i)->text(0);
+    check(vtm(one) == shown && vtm(one) == vtm(two), "the loader finds the .vtm files in the order the tab shows: " + vtm(one).join(" "));
+    check(ms > 2500, "waits for the second process");
+    check(!exists(mods + "/../overwrite/Bin/loader/blse/cache"), "BLSE's cache is not left in Overwrite");
+    check(text(mods + "/Needy/Bin/loader/blse/mods/needy/needy.ini").contains("by the game"), "a new settings file lands in its mod");
+    check(text(ini).contains("changed_by_game = 1") && text(ini).contains("scale = 1.25"), "settings changed in the game stay in the mod");
+    check(text(m_game + "/Unofficial_Patch/save/first.sav") == "from the game" && exists(m_game + "/Unofficial_Patch/save/second.sav"), "saves are in the real save folder");
+    check(text(blse + "mods/loadorder.txt") == before + "brand_new\r\n", "what BLSE adds to loadorder.txt stays");
+    QStringList left; for (QDirIterator it(mods + "/../overwrite", QDir::Files, QDirIterator::Subdirectories); it.hasNext();) left << it.next().section("/overwrite/", 1);
+    check(left.isEmpty(), "nothing is left in Overwrite " + left.join(" "));
+    check(!exists(blse + "mods/giltui"), "no mod files in the real game folder");
   }
 
   // ---- warnings

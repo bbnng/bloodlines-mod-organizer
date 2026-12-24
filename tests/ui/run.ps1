@@ -11,7 +11,7 @@ robocopy O:\app $app /E /NFL /NDL /NJH /NJS /NP /XO | Out-Null
 Copy-Item O:\build\uitest\bmo_uitest.dll "$app\plugins\" -Force
 # the game
 function W($f,$t){ New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f,$t) }
-W "$g\Vampire.exe" 'not a program'; W "$g\Vampire\cfg\config.cfg" ''; W "$g\Vampire\materials\test\skin.vmt" 'game'
+New-Item -ItemType Directory -Force $g | Out-Null; Copy-Item O:\build\fakegame\Vampire.exe $g; W "$g\Vampire\cfg\config.cfg" ''; W "$g\Vampire\materials\test\skin.vmt" 'game'
 W "$g\Unofficial_Patch\gameinfo.txt" 'Hint "Unofficial Patch 12.0: Bug Fixes and Restored Content."'; W "$g\Unofficial_Patch\cfg\config.cfg" "volume `"1`"`r`n"
 W "$g\Unofficial_Patch\save\quick.sav" 'x'; W "$g\Unofficial_Patch\materials\test\skin.vmt" 'patch'
 foreach($v in 'ant2684-fixes-adjustments','wesp-fixes','vtmb-tweaks'){ W "$g\Bin\loader\$v.vtm" 'x' }

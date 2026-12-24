@@ -21,7 +21,7 @@ $own = "$PSScriptRoot\vcpkg"
 New-Item -ItemType Directory -Force $repos, $build, "$Root\tools" | Out-Null
 
 function Run {
-  $exe, $rest = $args
+  $exe = $args[0]; $rest = @($args | Select-Object -Skip 1)
   & $exe @rest
   if ($LASTEXITCODE -ne 0) { throw "$exe ended with code $LASTEXITCODE" }
 }
@@ -56,6 +56,7 @@ function Get-Sources {
     Run git -C $dir -c advice.detachedHead=false checkout -q FETCH_HEAD
   }
   if (!(Test-Path "$vcpkg\vcpkg.exe")) { Run "$vcpkg\bootstrap-vcpkg.bat" -disableMetrics }
+  if (!(Test-Path "$vcpkg\vcpkg.exe")) { throw 'vcpkg could not be set up' }
 }
 
 function Get-Qt {

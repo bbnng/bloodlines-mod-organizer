@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "systemtraymanager.h"
+#include "vtmb/vtmbapp.h"
 
 #include <QAction>
 #include <QDockWidget>
@@ -31,7 +32,7 @@ SystemTrayManager::SystemTrayManager(QMainWindow* parent, QDockWidget* logDock)
     : m_Parent(parent), m_LogDock(logDock),
       m_SystemTrayIcon(new QSystemTrayIcon(QIcon(":/MO/gui/app_icon"), m_Parent))
 {
-  m_SystemTrayIcon->setToolTip(tr("Mod Organizer"));
+  m_SystemTrayIcon->setToolTip(vtmb::AppName);
 
   connect(m_SystemTrayIcon, SIGNAL(activated(QSystemTrayIcon::ActivationReason)), this,
           SLOT(on_systemTrayIcon_activated(QSystemTrayIcon::ActivationReason)));

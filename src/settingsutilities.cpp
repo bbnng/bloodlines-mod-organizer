@@ -1,4 +1,5 @@
 #include "settingsutilities.h"
+#include "vtmb/vtmbapp.h"
 #include "expanderwidget.h"
 #include <utility.h>
 
@@ -207,7 +208,7 @@ void warnIfNotCheckable(const QAbstractButton* b)
 
 QString credentialName(const QString& key)
 {
-  return "ModOrganizer2_" + key;
+  return QString(vtmb::AppId) + "_" + key;
 }
 
 bool deleteWindowsCredential(const QString& key)

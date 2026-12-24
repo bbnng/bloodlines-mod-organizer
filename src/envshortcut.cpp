@@ -1,4 +1,5 @@
 #include "envshortcut.h"
+#include "vtmb/vtmbapp.h"
 #include "env.h"
 #include "executableslist.h"
 #include "filesystemutilities.h"
@@ -141,7 +142,7 @@ Shortcut::Shortcut(const Executable& exe) : Shortcut()
                     .arg(i.isPortable() ? "" : i.displayName())
                     .arg(exe.title());
 
-  m_description = QString("Run %1 with ModOrganizer").arg(exe.title());
+  m_description = QString("Run %1 with %2").arg(exe.title(), vtmb::AppName);
 
   if (exe.usesOwnIcon()) {
     m_icon = exe.binaryInfo().absoluteFilePath();

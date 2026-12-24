@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "selfupdater.h"
+#include "vtmb/vtmbapp.h"
 
 #include "bbcode.h"
 #include "downloadmanager.h"
@@ -87,6 +88,12 @@ void SelfUpdater::setPluginContainer(PluginContainer* pluginContainer)
 
 void SelfUpdater::testForUpdate(const Settings& settings)
 {
+  // Mod Organizer 2's releases would replace this program with the original
+  if (vtmb::AppName[0]) {
+    log::debug("not checking for updates, there is no release page yet");
+    return;
+  }
+
   if (settings.network().offlineMode()) {
     log::debug("not checking for updates, in offline mode");
     return;

@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "aboutdialog.h"
+#include "vtmb/vtmbapp.h"
 #include "shared/util.h"
 #include "ui_aboutdialog.h"
 #include <utility.h>
@@ -78,8 +79,12 @@ AboutDialog::AboutDialog(const QString& version, QWidget* parent)
 
   ui->nameLabel->setText(
       QString("<span style=\"font-size:12pt; font-weight:600;\">%1 %2</span>")
-          .arg(ui->nameLabel->text())
-          .arg(version));
+          .arg(vtmb::AppName)
+          .arg(vtmb::AppVersion));
+  ui->revisionLabel->setText(
+      tr("For Vampire: The Masquerade - Bloodlines. Based on Mod Organizer 2, version %1.")
+          .arg(version) +
+      "<br>" + ui->revisionLabel->text());
 #if defined(HGID)
   ui->revisionLabel->setText(ui->revisionLabel->text() + " " + HGID);
 #elif defined(GITID)

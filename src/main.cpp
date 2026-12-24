@@ -1,4 +1,5 @@
 #include "commandline.h"
+#include "vtmb/vtmbapp.h"
 #include "env.h"
 #include "instancemanager.h"
 #include "loglist.h"
@@ -59,7 +60,7 @@ int run(int argc, char* argv[])
     }
 
     QMessageBox::information(
-        nullptr, QObject::tr("Mod Organizer"),
+        nullptr, vtmb::AppName,
         QObject::tr("An instance of Mod Organizer is already running"));
 
     return 1;

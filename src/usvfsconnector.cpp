@@ -32,8 +32,20 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <sstream>
 #include <usvfs/usvfs.h>
 
-static const char SHMID[] = "mod_organizer_instance";
 using namespace MOBase;
+
+// one for each program folder: two copies of the program must not share their files, but
+// a restarted one finds the game it left running
+static std::string instanceName()
+{
+  const QByteArray folder =
+      QDir::cleanPath(QCoreApplication::applicationDirPath()).toLower().toUtf8();
+  return "bloodlines_mod_organizer_" +
+         QCryptographicHash::hash(folder, QCryptographicHash::Sha1)
+             .toHex()
+             .left(16)
+             .toStdString();
+}
 
 std::string to_hex(void* bufferIn, size_t bufferSize)
 {
@@ -135,7 +147,8 @@ UsvfsConnector::UsvfsConnector()
 
   usvfsParameters* params = usvfsCreateParameters();
 
-  usvfsSetInstanceName(params, SHMID);
+  const std::string instance = instanceName();
+  usvfsSetInstanceName(params, instance.c_str());
   usvfsSetDebugMode(params, false);
   usvfsSetLogLevel(params, logLevel);
   usvfsSetCrashDumpType(params, dumpType);
@@ -148,7 +161,7 @@ UsvfsConnector::UsvfsConnector()
              " . instance: {}\n"
              " . log: {}\n"
              " . dump: {} ({})",
-             SHMID, usvfsLogLevelToString(logLevel), dumpPath.c_str(),
+             instance, usvfsLogLevelToString(logLevel), dumpPath.c_str(),
              usvfsCrashDumpTypeToString(dumpType));
 
   usvfsCreateVFS(params);

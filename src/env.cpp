@@ -1018,7 +1018,7 @@ std::filesystem::path thisProcessPath()
 
 DWORD findOtherPid()
 {
-  const std::wstring defaultName = L"ModOrganizer.exe";
+  const std::wstring defaultName = L"BloodlinesModOrganizer.exe";
 
   std::wclog << L"looking for the other process...\n";
 

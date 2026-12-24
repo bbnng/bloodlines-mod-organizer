@@ -18,6 +18,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "settings.h"
+#include "vtmb/vtmbapp.h"
 #include "env.h"
 #include "envmetrics.h"
 #include "executableslist.h"
@@ -2031,18 +2032,22 @@ void NexusSettings::registerAsNXMHandler(bool force)
 
   const auto executable = QCoreApplication::applicationFilePath();
 
-  QString mode       = force ? "forcereg" : "reg";
-  QString parameters = mode + " nxm " + m_Parent.game().plugin()->gameShortName();
-  for (const QString& altGame : m_Parent.game().plugin()->validShortNames()) {
-    parameters += "," + altGame;
-  }
-  parameters += " \"" + executable + "\"";
+  QStringList games = {m_Parent.game().plugin()->gameShortName()};
+  games.append(m_Parent.game().plugin()->validShortNames());
 
-  const auto r = shell::Execute(nxmPath, parameters);
-  if (!r.success()) {
+  // on its own and without questions: a helper that waits for an answer must not hold
+  // this program back when it closes
+  if (!QProcess::startDetached(nxmPath, {"link", games.join(","), executable})) {
     QMessageBox::critical(
         nullptr, QObject::tr("Failed"),
-        QObject::tr("Failed to start the helper application: %1").arg(r.toString()));
+        QObject::tr("Failed to start the helper application: %1").arg(nxmPath));
+    return;
+  }
+  if (force) {
+    QMessageBox::information(
+        nullptr, QObject::tr("Nexus links"),
+        QObject::tr("\"Mod Manager Download\" on the Bloodlines pages of Nexus now opens "
+                    "in this program."));
   }
 }
 
@@ -2474,19 +2479,7 @@ void DiagnosticsSettings::setSpawnDelay(std::chrono::seconds t)
 
 void GlobalSettings::updateRegistryKey()
 {
-  const QString OldOrganization  = "Tannin";
-  const QString OldApplication   = "Mod Organizer";
-  const QString OldInstanceValue = "CurrentInstance";
-
-  const QString OldRootKey = "Software\\" + OldOrganization;
-
-  if (env::registryValueExists(OldRootKey + "\\" + OldApplication, OldInstanceValue)) {
-    QSettings old(OldOrganization, OldApplication);
-    setCurrentInstance(old.value(OldInstanceValue).toString());
-    old.remove(OldInstanceValue);
-  }
-
-  env::deleteRegistryKeyIfEmpty(OldRootKey);
+  // only Mod Organizer itself has old settings to move
 }
 
 QString GlobalSettings::currentInstance()
@@ -2501,8 +2494,8 @@ void GlobalSettings::setCurrentInstance(const QString& s)
 
 QSettings GlobalSettings::settings()
 {
-  const QString Organization = "Mod Organizer Team";
-  const QString Application  = "Mod Organizer";
+  const QString Organization = vtmb::AppName;
+  const QString Application  = vtmb::AppName;
 
   return QSettings(Organization, Application);
 }

@@ -4,7 +4,7 @@
 #include <log.h>
 #include <report.h>
 
-static const char s_Key[]  = "mo-43d1a3ad-eeb0-4818-97c9-eda5216c29b5";
+static const char s_Key[]  = "bmo-7c0e5b52-61f4-4a0b-9d5e-2f5b0c0a9e11";
 static const int s_Timeout = 5000;
 
 using MOBase::reportError;

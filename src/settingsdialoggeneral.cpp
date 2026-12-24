@@ -30,6 +30,8 @@ GeneralSettingsTab::GeneralSettingsTab(Settings& s, SettingsDialog& d)
 
   // updates
   ui->checkForUpdates->setChecked(settings().checkForUpdates());
+  ui->checkForUpdates->hide();  // see SelfUpdater::testForUpdate()
+  ui->usePrereleaseBox->hide();
   ui->usePrereleaseBox->setChecked(settings().usePrereleases());
 
   // profile defaults

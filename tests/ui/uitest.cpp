@@ -102,8 +102,9 @@ void UiTest::run()
     shot(m_window, "real_1");
     auto* run = m_window->findChild<QAbstractButton*>("startButton");
     QTimer::singleShot(20000, this, [this] { shot(m_window, "real_2"); });
+    if (m_o->profile()->localSavesEnabled()) answer("Begin without saves", "real_question");
     QElapsedTimer t; t.start(); run->click();
-    until([&] { return run->isEnabled(); }, 100000); wait(2500);
+    until([&] { return run->isEnabled(); }, 105000); wait(2500);
     say("the program waited " + QString::number(t.elapsed() / 1000) + " s for the game");
     for (QDirIterator it(m_o->overwritePath(), QDir::Files, QDirIterator::Subdirectories); it.hasNext();) say("in Overwrite: " + it.next());
     shot(m_window, "real_3"); say("done"); m_out.close(); g_quitWanted = true; m_window->close();

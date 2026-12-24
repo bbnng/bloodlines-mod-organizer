@@ -239,8 +239,10 @@ void UsvfsConnector::updateMapping(const MappingType& mapping)
           (map.createTarget ? LINKFLAG_CREATETARGET : 0) | LINKFLAG_RECURSIVE);
       ++dirs;
     } else {
-      usvfsVirtualLinkFile(map.source.toStdWString().c_str(),
-                           map.destination.toStdWString().c_str(), 0);
+      if (!usvfsVirtualLinkFile(map.source.toStdWString().c_str(),
+                                map.destination.toStdWString().c_str(), 0)) {
+        log::warn("{} could not be linked to {}", map.source, map.destination);
+      }
       ++files;
     }
   }

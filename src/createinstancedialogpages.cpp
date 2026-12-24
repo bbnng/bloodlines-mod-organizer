@@ -949,7 +949,21 @@ bool NamePage::checkName(QString parentDir, QString name)
   return okay;
 }
 
-ProfilePage::ProfilePage(CreateInstanceDialog& dlg) : Page(dlg) {}
+ProfilePage::ProfilePage(CreateInstanceDialog& dlg) : Page(dlg)
+{
+  ui->profileInisCheckbox->setText(QObject::tr(
+      "Each profile has its own game settings (config.cfg and autoexec.cfg)"));
+  ui->profileInisCheckbox->setToolTip(QObject::tr(
+      "The first profile starts with a copy of your current settings. The files in the "
+      "game folder are not changed while you play from here."));
+
+  // Archive invalidation belongs to other games. Saves stay in the game's folder: the
+  // real ones cannot be hidden from the game, so profiles would mix them up.
+  for (auto* box : {ui->profileSavesCheckbox, ui->archiveInvalidationCheckbox}) {
+    box->setChecked(false);
+    box->hide();
+  }
+}
 
 bool ProfilePage::ready() const
 {
@@ -1251,14 +1265,8 @@ QString ConfirmationPage::makeReview() const
 
   lines.push_back(QObject::tr("Profile settings:"));
   lines.push_back(
-      QObject::tr("  Local INIs: %1")
+      QObject::tr("  Own game settings: %1")
           .arg(ci.profileSettings.localInis ? QObject::tr("yes") : QObject::tr("no")));
-  lines.push_back(
-      QObject::tr("  Local Saves: %1")
-          .arg(ci.profileSettings.localSaves ? QObject::tr("yes") : QObject::tr("no")));
-  lines.push_back(QObject::tr("  Automatic Archive Invalidation: %1")
-                      .arg(ci.profileSettings.archiveInvalidation ? QObject::tr("yes")
-                                                                  : QObject::tr("no")));
 
   if (ci.paths.downloads.isEmpty()) {
     // simple settings

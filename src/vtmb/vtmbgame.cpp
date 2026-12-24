@@ -415,6 +415,12 @@ MappingType Game::mappings() const
   // settings of the profile instead of the game's
   const auto profile = m_organizer->profile();
   if (profile && profile->localSettingsEnabled()) {
+    // A single file can only be linked into a folder the file system knows. When a mod
+    // brings files for Unofficial_Patch but none for cfg, it does not: an empty folder helps.
+    const QString cfg = profile->absolutePath() + "/cfg";
+    if (QDir().mkpath(cfg)) {
+      m.push_back({cfg, documentsDirectory().absolutePath(), true, false});
+    }
     for (const QString& f : iniFiles()) {
       m.push_back({profile->absolutePath() + "/" + f, documentsDirectory().absoluteFilePath(f),
                    false, false});
@@ -521,6 +527,7 @@ void Game::modsSwitched(const std::map<QString, IModList::ModStates>& mods)
            "the game while the mod is off. Saves without them are not affected.")
             .arg(risky.join("\n")),
         QMessageBox::NoButton, m_window);
+    box.setTextFormat(Qt::PlainText);
     auto* keep = box.addButton(tr("Leave it off"), QMessageBox::AcceptRole);
     auto* back = box.addButton(tr("Switch it on again"), QMessageBox::RejectRole);
     box.setDefaultButton(keep);
@@ -867,6 +874,7 @@ IPluginInstaller::EInstallResult Installer::install(GuessedValue<QString>& modNa
                        "say for which folder.")
                         .arg(QString(modName)),
                     QMessageBox::NoButton, parentWidget());
+    box.setTextFormat(Qt::PlainText);
     box.setInformativeText(
         tr("As a BLSE mod it can be sorted, switched and compared with other BLSE mods. "
            "Choose a folder of the game only if the mod's description names it, or if you "

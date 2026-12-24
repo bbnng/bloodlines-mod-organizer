@@ -28,6 +28,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "shared/appconfig.h"
 #include "shared/util.h"
 #include <bsainvalidation.h>
+#include <localsavegames.h>
 #include <dataarchives.h>
 #include <iplugingame.h>
 #include <questionboxmemory.h>
@@ -848,7 +849,9 @@ void Profile::activateInvalidation()
 
 bool Profile::localSavesEnabled() const
 {
-  return setting("", "LocalSaves", Settings::instance().profileLocalSaves()).toBool();
+  // without support by the game the saves stay where they are, whatever was ticked
+  return m_GameFeatures.gameFeature<LocalSavegames>() != nullptr &&
+         setting("", "LocalSaves", Settings::instance().profileLocalSaves()).toBool();
 }
 
 bool Profile::enableLocalSaves(bool enable)

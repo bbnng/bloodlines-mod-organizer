@@ -408,11 +408,14 @@ std::vector<OrderRow> Sync::rows() const
 
 std::vector<LoaderRow> Sync::loaderPlugins() const
 {
-  QMap<QString, LoaderRow> all;  // sorted by lower-case name, as the loader finds them
+  // As the loader finds them: first all names the game folder has, then those that only
+  // mods bring, both sorted by name. A mod's file can stand in for one of the game.
+  QMap<QString, LoaderRow> own, added;
   const auto add = [&](const QString& root, const QString& mod) {
     for (const QString& f :
          QDir(root + "/" + LoaderDir).entryList({"*.vtm", "*.asi"}, QDir::Files)) {
-      all[f.toLower()] = {f, mod};
+      const QString key = f.toLower();
+      (mod.isEmpty() || own.contains(key) ? own : added)[key] = {f, mod};
     }
   };
   add(m_game, {});
@@ -421,7 +424,9 @@ std::vector<LoaderRow> Sync::loaderPlugins() const
       add(m.path, m.f.mod);
     }
   }
-  return {all.begin(), all.end()};
+  std::vector<LoaderRow> rows(own.begin(), own.end());
+  rows.insert(rows.end(), added.begin(), added.end());
+  return rows;
 }
 
 QStringList Sync::foldersInGame() const

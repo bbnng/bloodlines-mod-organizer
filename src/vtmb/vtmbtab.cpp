@@ -115,7 +115,8 @@ Tab::Tab(Game* game, QWidget* parent) : QWidget(parent), m_game(game)
   m_loader->setUniformRowHeights(true);
   m_loader->setSelectionMode(QAbstractItemView::NoSelection);
   m_loader->setToolTip(
-      tr("The Unofficial Patch loads these by name, from A to Z. Neither this list nor "
+      tr("In this order the loader of the Unofficial Patch finds these: first those of "
+         "the game folder, then those of your mods, both from A to Z. Neither this list nor "
          "loadorder.txt can change that, and the files must keep their names."));
   m_loader->header()->setStretchLastSection(true);
 

@@ -378,10 +378,33 @@ void Game::initializeProfile(const QDir& directory, ProfileSettings settings) co
   }
 }
 
+QStringList Game::playerFolders() const
+{
+  QStringList dirs;
+  for (const QString& d :
+       gameDirectory().entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+    if (d.compare("Vampire", Qt::CaseInsensitive) == 0 ||
+        d.compare("Unofficial_Patch", Qt::CaseInsensitive) == 0 ||
+        QFileInfo::exists(m_path + "/" + d + "/gameinfo.txt")) {
+      dirs << d + "/save" << d + "/screenshots";
+    }
+  }
+  return dirs;
+}
+
 MappingType Game::mappings() const
 {
-  // settings of the profile instead of the game's
   MappingType m;
+
+  // what the player makes belongs to the game: without this, new saves would go to the
+  // overwrite folder, and the game started on its own would not know them
+  for (const QString& dir : playerFolders()) {
+    if (QDir().mkpath(m_path + "/" + dir)) {
+      m.push_back({m_path + "/" + dir, m_path + "/" + dir, true, true});
+    }
+  }
+
+  // settings of the profile instead of the game's
   const auto profile = m_organizer->profile();
   if (profile && profile->localSettingsEnabled()) {
     for (const QString& f : iniFiles()) {
@@ -527,6 +550,15 @@ void Game::afterRun()
       const QString name = f.fileName().toLower();
       if (name.contains(".log") || name.startsWith("crash-")) {
         move(f.absoluteFilePath(), m_path + dir + "/" + f.fileName());
+      }
+    }
+  }
+
+  // saves and screenshots, if any came here all the same
+  for (const QString& dir : playerFolders()) {
+    for (const auto& f : QDir(over + "/" + dir).entryInfoList(QDir::Files)) {
+      if (!move(f.absoluteFilePath(), m_path + "/" + dir + "/" + f.fileName())) {
+        log::error("{} could not be moved to the game folder", f.absoluteFilePath());
       }
     }
   }

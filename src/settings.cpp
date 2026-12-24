@@ -28,6 +28,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "settingsutilities.h"
 #include "shared/appconfig.h"
 #include <QJsonDocument>
+#include <QStyleFactory>
 #include <expanderwidget.h>
 #include <iplugingame.h>
 #include <optional>
@@ -2182,7 +2183,11 @@ void InterfaceSettings::setLockGUI(bool b)
 
 std::optional<QString> InterfaceSettings::styleName() const
 {
-  return getOptional<QString>(m_Settings, "Settings", "style");
+  const auto chosen = getOptional<QString>(m_Settings, "Settings", "style");
+  if (!chosen && QStyleFactory::keys().contains("windows11")) {
+    return "windows11";
+  }
+  return chosen;
 }
 
 void InterfaceSettings::setStyleName(const QString& name)

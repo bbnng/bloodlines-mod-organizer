@@ -40,6 +40,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QSSLSocket>
 #include <QStringList>
 #include <QStyleFactory>
+#include <QStyleHints>
 #include <QStyleOption>
 #include <iplugingame.h>
 #include <log.h>
@@ -56,6 +57,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 using namespace MOBase;
 using namespace MOShared;
+
+static void setAccent(bool on);
 
 // style proxy that changes the appearance of drop indicators
 //
@@ -153,6 +156,11 @@ MOApplication::MOApplication(int& argc, char** argv) : QApplication(argc, argv)
   connect(&m_styleWatcher, &QFileSystemWatcher::fileChanged, [&](auto&& file) {
     log::debug("style file '{}' changed, reloading", file);
     updateStyle(file);
+  });
+
+  // Windows switched between light and dark
+  connect(styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
+    setAccent(styleSheet().isEmpty());
   });
 
   m_defaultStyle = "windowsvista";
@@ -550,6 +558,7 @@ bool MOApplication::setStyleFile(const QString& styleName)
   } else {
     setStyle(new ProxyStyle(QStyleFactory::create(m_defaultStyle)));
     setStyleSheet("");
+    setAccent(true);
   }
   return true;
 }
@@ -649,8 +658,29 @@ QString extractBaseStyleFromStyleSheet(QFile& stylesheet, const QString& default
 
 }  // namespace
 
+// the red of the logo for ticks, selections and links; themes with a file of their own
+// bring their own colors
+static void setAccent(bool on)
+{
+  QPalette p;
+  if (on) {
+    const bool dark = qApp->styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+    const QColor red(dark ? "#d3303c" : "#b20f1a");
+    for (auto g : {QPalette::Active, QPalette::Inactive}) {
+      p.setColor(g, QPalette::Accent, red);
+      p.setColor(g, QPalette::Highlight, QColor("#a5121d"));
+      p.setColor(g, QPalette::HighlightedText, Qt::white);
+      p.setColor(g, QPalette::Link, QColor(dark ? "#ff7a80" : "#a50e18"));
+      p.setColor(g, QPalette::LinkVisited, QColor(dark ? "#d98c90" : "#7a0a12"));
+    }
+  }
+  qApp->setPalette(p);
+}
+
 void MOApplication::updateStyle(const QString& fileName)
 {
+  setAccent(QStyleFactory::keys().contains(fileName));
+
   if (QStyleFactory::keys().contains(fileName)) {
     setStyleSheet("");
     setStyle(new ProxyStyle(QStyleFactory::create(fileName)));

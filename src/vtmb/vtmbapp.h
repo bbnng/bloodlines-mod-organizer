@@ -9,7 +9,7 @@
 namespace vtmb
 {
 inline constexpr char AppName[]    = "Bloodlines Mod Organizer";
-inline constexpr char AppVersion[] = "b0.1";
+inline constexpr char AppVersion[] = "b0.2";
 inline constexpr char AppExe[]     = "BloodlinesModOrganizer.exe";
 inline constexpr char AppId[]      = "BloodlinesModOrganizer";
 inline constexpr char AppUrl[]     = "https://github.com/bbnng/bloodlines-mod-organizer";

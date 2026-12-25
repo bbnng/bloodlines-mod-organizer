@@ -493,6 +493,7 @@ private slots:  // ui slots
 
   void setupModList();
   void setupBloodlines(vtmb::Game* game);
+  void showConversions(const vtmb::Game* game);
 };
 
 #endif  // MAINWINDOW_H

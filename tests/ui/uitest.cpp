@@ -5,6 +5,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
 #include <QDir>
@@ -146,6 +147,8 @@ void UiTest::run()
   const QString first = text(m_game + "/Bin/loader/blse/mods/loadorder.txt");
   check(first == text(m_zips + "/loadorder_start.txt"), "starting changes nothing in loadorder.txt");
   shot(m_window, "1_start");
+  const QString app = QCoreApplication::applicationDirPath();
+  check(!exists(app + "/helper.exe:Zone.Identifier") && exists(app + "/plugins/stranger.dll:Zone.Identifier"), "Windows' mark for downloads is taken off the program's own files, and only off those");
 
   // ---- take over the mods in the game folder
   auto* adopt = [&]() -> QPushButton* { for (auto* b : m_window->findChildren<QPushButton*>()) if (b->text().startsWith("Take over")) return b; return nullptr; }();
@@ -303,6 +306,30 @@ void UiTest::run()
     wait(1000);
     const QString found = text(blse + "blse.log").mid(text(blse + "blse.log").indexOf("find ")); say(found);
     check(found.contains("save\\made.sav: made.sav/5/0 then 18\n") && found.contains("skin_a\\mod.ini: mod.ini/") && found.contains("skin_a\\nothing.ini: error 2\n") && found.contains("no_folder\\nothing.txt: error 3\n") && found.contains("removed.sav: error 2\n"), "searches find what is there and nothing else");
+  }
+
+  // ---- a total conversion, installed as a mod
+  {
+    auto* box = m_window->findChild<QComboBox*>("executablesListBox"); auto* run = m_window->findChild<QAbstractButton*>("startButton");
+    auto programs = [&] { QStringList l; for (int i = 1; i < box->count(); ++i) l << box->itemText(i); return l.join(", "); };
+    const QString before = programs(), chosen = box->currentText(), log = m_game + "/Bin/loader/blse/blse.log";
+    check(install("conversion.zip", "Test Quest") && exists(mods + "/Test Quest/TQM/gameinfo.txt"), "installs a total conversion");
+    wait(600); check(programs() == before, "its game is not in the list while the mod is off");
+    list->setActive("Test Quest", true); wait(1200);
+    check(programs() == before + ", Test Quest Mod" && box->currentText() == chosen, "switched on, it is, and the chosen program stays: " + programs());
+    check(install("conversion_add.zip", "Test Quest Add") && exists(mods + "/Test Quest Add/TQM/materials/test/skin.vmt"), "an addition for it goes into its folder, without a question");
+    list->setActive("Test Quest Add", true); wait(1200);
+    auto play = [&] { QFile::remove(log); box->setCurrentIndex(box->findText("Test Quest Mod")); shot(m_window, "7_conversion"); run->click(); until([&] { return text(log).contains("end") && run->isEnabled(); }, 15000); wait(1200); return text(log); };
+    const QString one = play(); say(one);
+    check(one.contains("-game TQM") && !one.contains("Unofficial_Patch\n"), "Run starts it with its own folder");
+    check(one.contains("conversion skin addition"), "the game sees its files and the addition's");
+    check(text(m_game + "/TQM/save/quest.sav") == "quest", "its saves are in the game folder");
+    check(text(m_o->profilePath() + "/settings of TQM/config.cfg").contains("0.3") && !exists(m_game + "/TQM/cfg"), "its settings are in the profile");
+    check(play().contains("its settings volume \"0.3\""), "and are there the next time");
+    check(!exists(m_o->overwritePath() + "/TQM"), "nothing of it is left in Overwrite");
+    box->setCurrentIndex(box->findText(chosen));
+    list->setActive("Test Quest", false); wait(1200);
+    check(programs() == before, "switched off, it leaves the list: " + programs());
   }
 
   // ---- warnings

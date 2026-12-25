@@ -169,7 +169,14 @@ static void downloads()
   CHECK(shape(dir("", {}, {"readme_english.txt"})) == Shape::Unknown);
   CHECK(shape(dir("", {}, {"a.py", "readme.txt"})) == Shape::Scripts);
   CHECK(shape(dir("", {}, {"a.dll", "a.ini"})) == Shape::Plugins);
-  CHECK(shape(dir("", {dir("CQM", {dir("cl_dlls"), dir("dlls"), dir("vdata")}, {"gameinfo.txt"})})) == Shape::Assets || shape(dir("", {dir("CQM", {dir("cl_dlls"), dir("dlls"), dir("vdata")}, {"gameinfo.txt"})})) == Shape::GameFolder);
+  // Clan Quest UPgraded: two folders beside Vampire, without .dll files of their own
+  l = recognize(dir("", {dir("CQU", {dir("dlg"), dir("maps")}, {"gameinfo.txt"}), dir("CELite_CQU", {dir("vdata")}, {"gameinfo.txt"})})); CHECK(l.shape == Shape::GameFolder && l.root.isEmpty());
+  l = recognize(dir("", {dir("CQU 9", {dir("CQU", {dir("dlg")}, {"gameinfo.txt"})}, {"readme.txt"})})); CHECK(l.shape == Shape::GameFolder && l.root == QStringList("CQU 9"));
+  CHECK(shape(dir("", {dir("dlg"), dir("maps")}, {"gameinfo.txt"})) == Shape::Conversion);
+  // an addition for it has no gameinfo.txt
+  CHECK(shape(dir("", {dir("CQU", {dir("materials")})})) == Shape::Assets);
+  l = recognize(dir("", {dir("cqu", {dir("materials")})}), {"CQU"}); CHECK(l.shape == Shape::GameFolder && l.root.isEmpty());
+  CHECK(shape(dir("", {dir("CQM", {dir("cl_dlls"), dir("dlls"), dir("vdata")}, {"gameinfo.txt"})})) == Shape::GameFolder);
   l = recognize(dir("", {dir("CQM", {dir("cl_dlls"), dir("dlls"), dir("vdata")}, {"gameinfo.txt"})})); CHECK(l.shape == Shape::GameFolder && l.root.isEmpty());
   CHECK(shape(dir("", {dir("Docs")}, {"x.txt"})) == Shape::Unknown);
   EQ(folderNameFrom("GiltUI 1.3 (hotfix)").toUtf8(), "giltui_1_3_hotfix"); EQ(folderNameFrom("***").toUtf8(), "mod");
@@ -193,6 +200,14 @@ static void start()
   EQ(withGameFolder("-launcher", f).toUtf8(), "-launcher"); EQ(withGameFolder("-gamepad", f).toUtf8(), "-game Unofficial_Patch -gamepad"); EQ(withGameFolder("-window", "").toUtf8(), "-window");
 }
 
+static void conversions()
+{
+  EQ(chosenGameFolder("-novid -game CQU -window").toUtf8(), "CQU"); EQ(chosenGameFolder("-GAME \"My Mod\" +map x").toUtf8(), "My Mod");
+  EQ(chosenGameFolder("-window").toUtf8(), ""); EQ(chosenGameFolder("-gamepad x").toUtf8(), "");
+  EQ(gameTitle("\"GameInfo\"\r\n{\r\n    Game    \"Clan Quest UPgraded\"\r\n    Title   \"Clan Quest UPgraded 9\"\r\n  SearchPaths {\r\n Game    |gameinfo_path|.\r\n Game CQU }}").toUtf8(), "Clan Quest UPgraded");
+  EQ(gameTitle("GameInfo {\n\"game\"\t\"Vampire: The / Mod\"\n}").toUtf8(), "Vampire The Mod"); EQ(gameTitle("Game |gameinfo_path|.").toUtf8(), ""); EQ(gameTitle("").toUtf8(), "");
+}
+
 static void inside()
 {
   for (const char* p : {"Bin/loader/x.vtm", "a..b/c", "...x/y", "x", "Bin\\x.dll", "readme v1.0.txt", "."}) CHECK(staysInside(p));
@@ -208,7 +223,7 @@ static void real(const QString& vtm)
 
 int main(int argc, char** argv)
 {
-  versions(); manifest(); loadOrder(); sync(); requirements(); files(); downloads(); settings(); start(); inside(); saves();
+  versions(); manifest(); loadOrder(); sync(); requirements(); files(); downloads(); settings(); start(); conversions(); inside(); saves();
   if (argc > 1) real(QString::fromLocal8Bit(argv[1]));
   std::printf("%d checks, %d failed\n", checks, failed);
   return failed != 0;

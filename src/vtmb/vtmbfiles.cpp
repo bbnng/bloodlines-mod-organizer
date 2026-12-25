@@ -556,6 +556,24 @@ QString withGameFolder(const QString& arguments, const QString& folder)
   return ("-game " + folder + " " + arguments).trimmed();
 }
 
+QString chosenGameFolder(const QString& arguments)
+{
+  static const QRegularExpression re("(?:^|\\s)-game\\s+(?:\"([^\"]*)\"|(\\S+))",
+                                     QRegularExpression::CaseInsensitiveOption);
+  const auto m = re.match(arguments);
+  return m.captured(1).isEmpty() ? m.captured(2) : m.captured(1);
+}
+
+QString gameTitle(const QByteArray& gameinfo)
+{
+  static const QRegularExpression re("^\\s*\"?game\"?\\s+\"([^\"\\r\\n]*)\"",
+                                     QRegularExpression::CaseInsensitiveOption |
+                                         QRegularExpression::MultilineOption);
+  // it also becomes the name of a shortcut
+  static const QRegularExpression unfit("[\\x00-\\x1f\\x7f/\\\\:*?<>|]+");
+  return re.match(text(gameinfo)).captured(1).remove(unfit).simplified().left(60).trimmed();
+}
+
 bool staysInside(const QString& path)
 {
   const QString p = QString(path).replace('\\', '/');
@@ -617,13 +635,21 @@ namespace
     return re.match(f).hasMatch() && !isDocumentation(f);
   }
 
-  Layout recognizeAt(const Node& n, const QStringList& path, int depth)
+  Layout recognizeAt(const Node& n, const QStringList& path, int depth,
+                     const QStringList& conversions)
   {
     Layout l;
     l.root = path;
 
-    if (n.dir("Bin") || n.dir("Unofficial_Patch") || n.dir("Vampire")) {
+    if (n.dir("Bin") || n.dir("Unofficial_Patch") || n.dir("Vampire") ||
+        std::any_of(conversions.begin(), conversions.end(), [&](const QString& c) {
+          return n.dir(c) != nullptr;
+        })) {
       l.shape = Shape::GameFolder;
+      return l;
+    }
+    if (n.hasFile("gameinfo.txt")) {
+      l.shape = Shape::Conversion;
       return l;
     }
     const bool vtm = std::any_of(n.files.begin(), n.files.end(), [](const QString& f) {
@@ -671,7 +697,7 @@ namespace
     }
     if (n.dirs.size() == 1 && depth < 4) {
       const Node& d = n.dirs.front();
-      Layout in     = recognizeAt(d, path + QStringList{d.name}, depth + 1);
+      Layout in     = recognizeAt(d, path + QStringList{d.name}, depth + 1, conversions);
       if (in.shape != Shape::Unknown) {
         return in;
       }
@@ -698,9 +724,9 @@ namespace
   }
 }  // namespace
 
-Layout recognize(const Node& download)
+Layout recognize(const Node& download, const QStringList& conversions)
 {
-  return recognizeAt(download, {}, 0);
+  return recognizeAt(download, {}, 0, conversions);
 }
 
 QString folderNameFrom(const QString& modName)

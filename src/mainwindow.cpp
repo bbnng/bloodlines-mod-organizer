@@ -588,6 +588,63 @@ void MainWindow::setupBloodlines(vtmb::Game* game)
           &vtmb::Sync::schedule);
   connect(&m_OrganizerCore, &OrganizerCore::directoryStructureReady, sync,
           &vtmb::Sync::schedule);
+
+  connect(game, &vtmb::Game::conversionsChanged, this, [this, game] {
+    showConversions(game);
+  });
+}
+
+// Total conversions are in the list of programs as long as they can be played. What the user
+// made or changed stays.
+void MainWindow::showConversions(const vtmb::Game* game)
+{
+  auto& list             = *m_OrganizerCore.executablesList();
+  const auto conversions = game->conversions();
+  const QFileInfo exe(game->gameDirectory().absoluteFilePath(game->binaryName()));
+  const auto same = [](const QString& a, const QString& b) {
+    return a.compare(b, Qt::CaseInsensitive) == 0;
+  };
+
+  QStringList shown, gone;
+  for (const auto& e : list) {
+    const QString folder = vtmb::chosenGameFolder(e.arguments());
+    if (folder.isEmpty() || e.binaryInfo() != exe) {
+      continue;
+    }
+    shown.push_back(folder);
+    const bool playable =
+        same(folder, "Vampire") || same(folder, "Unofficial_Patch") ||
+        std::any_of(conversions.begin(), conversions.end(), [&](const auto& c) {
+          return same(c.folder, folder);
+        });
+    const Executable made(game->executableFor(e.title(), folder),
+                          Executable::UseApplicationIcon);
+    if (!playable && e.arguments() == made.arguments() && e.flags() == made.flags()) {
+      gone.push_back(e.title());
+    }
+  }
+
+  bool changed = !gone.isEmpty();
+  for (const QString& title : gone) {
+    list.remove(title);
+  }
+  for (const auto& c : conversions) {
+    if (!shown.contains(c.folder, Qt::CaseInsensitive)) {
+      if (const auto title = list.makeNonConflictingTitle(c.title)) {
+        list.setExecutable(Executable(game->executableFor(*title, c.folder),
+                                      Executable::UseApplicationIcon));
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) {
+    const QString chosen = ui->executablesListBox->currentText();
+    refreshExecutablesList();
+    if (const int i = ui->executablesListBox->findText(chosen); i > 0) {
+      ui->executablesListBox->setCurrentIndex(i);
+    }
+  }
 }
 
 void MainWindow::resetActionIcons()

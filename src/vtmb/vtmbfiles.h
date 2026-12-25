@@ -170,7 +170,8 @@ enum class Shape
   LoaderFiles,  // .vtm with its settings: Bin/loader
   Translation,  // name_language.txt: Bin/loader/blse/translations
   Scripts,      // .py
-  Plugins       // .dll
+  Plugins,      // .dll
+  Conversion    // the inside of a total conversion's own game folder
 };
 
 // a download's folder, as far as it is needed to tell its shape
@@ -191,7 +192,9 @@ struct Layout
   QStringList blseFolders;  // for BlseFolders
 };
 
-Layout recognize(const Node& download);
+// `conversions`: names of the total conversions' folders that are known already ("CQM"), an
+// addition for one of them needs no gameinfo.txt
+Layout recognize(const Node& download, const QStringList& conversions = {});
 
 // readme, license and pictures at the top of a download
 bool isDocumentation(const QString& fileName);
@@ -203,6 +206,12 @@ bool staysInside(const QString& path);
 // Start parameters of Vampire.exe with "-game <folder>" in front, unless they already name a
 // folder or ask for the patch's own launcher menu.
 QString withGameFolder(const QString& arguments, const QString& folder);
+
+// the folder behind "-game" in start parameters, empty without one
+QString chosenGameFolder(const QString& arguments);
+
+// the game's name in a gameinfo.txt, fit for a menu; empty when there is none
+QString gameTitle(const QByteArray& gameinfo);
 
 // a safe BLSE folder name from a mod's name: "GiltUI 1.3" -> "giltui_1_3"
 QString folderNameFrom(const QString& modName);

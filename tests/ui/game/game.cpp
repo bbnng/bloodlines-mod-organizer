@@ -46,6 +46,12 @@ int main(int argc, char** argv)
   if (h != INVALID_HANDLE_VALUE) { do if (d.cFileName[0] != '.') fprintf(out, "mod %s\n", d.cFileName); while (FindNextFileA(h, &d)); FindClose(h); }
   fprintf(out, "skin %s\n", get("Unofficial_Patch\\materials\\test\\skin.vmt").c_str());
   fprintf(out, "blse.vtm %d\n", (int)GetFileAttributesA("Bin\\loader\\blse.vtm") != -1);
+  // a total conversion: what it brings, a save and settings of its own
+  if (strstr(cmd, "-game TQM")) {
+    fprintf(out, "conversion skin %s\nits settings %s\n", get("TQM\\materials\\test\\skin.vmt").c_str(), get("TQM\\cfg\\config.cfg").c_str());
+    put("TQM\\save\\quest.sav", "quest"); put("TQM\\cfg\\config.cfg", "volume \"0.3\"\r\n");
+    fprintf(out, "end\n"); fclose(out); return 0;
+  }
   // -saves: the first process overwrites quick.sav, saves and deletes gone.sav and leaves the
   // rest to the second, which writes gone.sav again and saves something new
   if (strstr(cmd, "-saves")) {

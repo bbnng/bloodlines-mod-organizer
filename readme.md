@@ -24,7 +24,10 @@ from the program. Switch a mod off and it is gone, without a trace.
   Patch, and for switching off a mod whose items may be in your saves.
 - **Your changes to a mod's settings** (`.ini`) survive an update of the mod.
 - **Profiles** can have their own game settings and their own saves. Your normal saves are never touched.
-- **`Vampire.exe` always starts with `-game Unofficial_Patch`.**
+- **Total conversions** with a game folder of their own, such as Clan Quest UPgraded, install like any other mod. Tick
+  one and its game is in the list next to Run, with its own saves and settings.
+- **Starts the right game:** the Unofficial Patch, a total conversion or the game without the patch, whatever you choose
+  next to Run.
 - A faster [virtual file system](https://github.com/bbnng/usvfs) with working fonts, so that mods like
   [GiltUI](https://github.com/bbnng/gilt-ui) look right.
 - Safer handling of downloads: an archive cannot write outside its own mod folder.

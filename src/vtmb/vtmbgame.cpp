@@ -19,6 +19,7 @@
 #include <uibase/game_features/moddatacontent.h>
 #include <uibase/ifiletree.h>
 #include <uibase/iinstallationmanager.h>
+#include <uibase/imodinterface.h>
 #include <uibase/iprofile.h>
 #include <uibase/log.h>
 #include <uibase/utility.h>
@@ -57,16 +58,18 @@ namespace
   class DataChecker : public ModDataChecker
   {
   public:
+    explicit DataChecker(const Game* game) : m_game(game) {}
     CheckReturn dataLooksValid(std::shared_ptr<const IFileTree> tree) const override
     {
       static const QStringList dirs = {"bin", "unofficial_patch", "vampire",
                                        "patch_extras", "sdkcontent", "sdkbinaries"};
       static const QStringList types = {"dll", "ini", "asi", "cfg", "exe", "conf", "fx"};
-      bool good = false;
+      const QStringList conversions  = m_game->conversionFolders();
+      bool good                      = false;
       for (const auto e : *tree) {
         const QString name = e->name().toLower();
         if (e->isDir()) {
-          if (dirs.contains(name)) {
+          if (dirs.contains(name) || conversions.contains(name, Qt::CaseInsensitive)) {
             good = true;
           } else if (const auto t = e->astree();
                      t->exists("gameinfo.txt") || t->exists("cl_dlls") ||
@@ -83,6 +86,9 @@ namespace
       }
       return good ? CheckReturn::VALID : CheckReturn::INVALID;
     }
+
+  private:
+    const Game* m_game;
   };
 
   class DataContent : public ModDataContent
@@ -233,7 +239,7 @@ bool Game::init(IOrganizer* organizer)
   m_sync      = new Sync(organizer, this);
   m_sync->setGameFolder(m_path);
 
-  organizer->gameFeatures()->registerFeature(this, std::make_shared<DataChecker>(), 0, true);
+  organizer->gameFeatures()->registerFeature(this, std::make_shared<DataChecker>(this), 0, true);
   organizer->gameFeatures()->registerFeature(this, std::make_shared<DataContent>(), 0, true);
   organizer->gameFeatures()->registerFeature(this, std::make_shared<OwnSaves>(this), 0, true);
 
@@ -256,6 +262,7 @@ bool Game::init(IOrganizer* organizer)
   });
   organizer->onAboutToRun([this](const QString&) {
     m_sync->writeOrder();
+    lookForConversions();
     return prepareSaves();
   });
   organizer->onFinishedRun([this](const QString&, unsigned int) {
@@ -264,6 +271,7 @@ bool Game::init(IOrganizer* organizer)
   organizer->onUserInterfaceInitialized([this](QMainWindow* window) {
     m_window = window;
     m_sync->start();
+    lookForConversions();
     if (!gameRunning()) {
       // the program was gone before the game ended
       for (const auto& s : saves({})) {
@@ -274,6 +282,7 @@ bool Game::init(IOrganizer* organizer)
       }
     }
   });
+  connect(m_sync, &Sync::changed, this, &Game::lookForConversions);
   connect(m_sync, &Sync::changed, this, &Game::lookForProblems);
   return true;
 }
@@ -420,16 +429,92 @@ void Game::initializeProfile(const QDir& directory, ProfileSettings settings) co
   }
 }
 
+namespace
+{
+  // the ones in the game's folder or a mod's
+  std::vector<Game::Conversion> conversionsIn(const QString& path)
+  {
+    std::vector<Game::Conversion> v;
+    for (const QString& d :
+         QDir(path).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+      if (d.compare("Unofficial_Patch", Qt::CaseInsensitive) == 0 ||
+          d.compare("Vampire", Qt::CaseInsensitive) == 0) {
+        continue;
+      }
+      QFile info(path + "/" + d + "/gameinfo.txt");
+      if (info.open(QIODevice::ReadOnly)) {
+        const QString title = gameTitle(info.read(64 * 1024));
+        v.push_back({d, title.isEmpty() ? d : title});
+      }
+    }
+    return v;
+  }
+}  // namespace
+
+std::vector<Game::Conversion> Game::conversions() const
+{
+  std::scoped_lock lock(m_conversionsMutex);
+  return m_conversions;
+}
+
+QStringList Game::conversionFolders() const
+{
+  std::scoped_lock lock(m_conversionsMutex);
+  return m_conversionFolders;
+}
+
+void Game::lookForConversions()
+{
+  std::vector<Conversion> now;
+  QStringList folders;
+  const auto add = [&](const QString& path, bool active) {
+    for (const auto& c : conversionsIn(path)) {
+      if (!folders.contains(c.folder, Qt::CaseInsensitive)) {
+        folders.push_back(c.folder);
+      }
+      if (active && std::none_of(now.begin(), now.end(), [&](const Conversion& o) {
+            return o.folder.compare(c.folder, Qt::CaseInsensitive) == 0;
+          })) {
+        now.push_back(c);
+      }
+    }
+  };
+  add(m_path, true);
+  const auto* list = m_organizer->modList();
+  for (const QString& name : list->allModsByProfilePriority()) {
+    const auto* mod = list->getMod(name);
+    if (mod && !mod->isSeparator() && !mod->isForeign() && !mod->isBackup() &&
+        !mod->isOverwrite()) {
+      add(mod->absolutePath(), list->state(name).testFlag(IModList::STATE_ACTIVE));
+    }
+  }
+
+  {
+    std::scoped_lock lock(m_conversionsMutex);
+    m_conversionFolders = folders;
+    if (now == m_conversions) {
+      return;
+    }
+    m_conversions = now;
+  }
+  emit conversionsChanged();
+}
+
 QStringList Game::playerFolders() const
 {
   QStringList dirs;
+  const auto add = [&](const QString& d) {
+    dirs << d + "/save" << d + "/screenshots";
+  };
   for (const QString& d :
        gameDirectory().entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
     if (d.compare("Vampire", Qt::CaseInsensitive) == 0 ||
-        d.compare("Unofficial_Patch", Qt::CaseInsensitive) == 0 ||
-        QFileInfo::exists(m_path + "/" + d + "/gameinfo.txt")) {
-      dirs << d + "/save" << d + "/screenshots";
+        d.compare("Unofficial_Patch", Qt::CaseInsensitive) == 0) {
+      add(d);
     }
+  }
+  for (const auto& c : conversions()) {
+    add(c.folder);
   }
   return dirs;
 }
@@ -485,33 +570,40 @@ MappingType Game::mappings() const
                    false, false});
     }
   }
+
+  // A total conversion's settings: the game makes the file from the conversion's
+  // default.cfg when it runs for the first time.
+  for (const auto& c : conversions()) {
+    const QString normal = m_path + "/" + c.folder + "/cfg";
+    const QString own =
+        profile && profile->localSettingsEnabled()
+            ? QString(profile->absolutePath() + "/settings of " + c.folder)
+            : normal;
+    if (QDir().mkpath(own) && QDir().mkpath(normal)) {
+      m.push_back({own + "/config.cfg", normal + "/config.cfg", false, false});
+    }
+  }
   return m;
+}
+
+ExecutableInfo Game::executableFor(const QString& title, const QString& folder) const
+{
+  // without -game the patch's own launcher menu would come up
+  return ExecutableInfo(title, QFileInfo(gameDirectory().absoluteFilePath(binaryName())))
+      .withArgument("-game")
+      .withArgument(folder.contains(' ') ? "\"" + folder + "\"" : folder)
+      .withWorkingDirectory(gameDirectory());
 }
 
 QList<ExecutableInfo> Game::executables() const
 {
+  // total conversions come and go with their mods: MainWindow::showConversions()
   QList<ExecutableInfo> list;
-  const QFileInfo exe(gameDirectory().absoluteFilePath(binaryName()));
-  const auto add = [&](const QString& title, const QString& folder) {
-    // without -game the patch's own launcher menu would come up
-    list.push_back(ExecutableInfo(title, exe)
-                       .withArgument("-game")
-                       .withArgument(folder)
-                       .withWorkingDirectory(gameDirectory()));
-  };
   if (patchInstalled()) {
-    add("Bloodlines", "Unofficial_Patch");
+    list.push_back(executableFor("Bloodlines", "Unofficial_Patch"));
   }
-  // total conversions that are installed in the game folder
-  for (const QString& d :
-       gameDirectory().entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
-    if (d.compare("Unofficial_Patch", Qt::CaseInsensitive) &&
-        d.compare("Vampire", Qt::CaseInsensitive) &&
-        QFileInfo::exists(m_path + "/" + d + "/gameinfo.txt")) {
-      add(d, d);
-    }
-  }
-  add(patchInstalled() ? "Bloodlines without the patch" : "Bloodlines", "Vampire");
+  list.push_back(executableFor(
+      patchInstalled() ? "Bloodlines without the patch" : "Bloodlines", "Vampire"));
   return list;
 }
 
@@ -795,6 +887,18 @@ void Game::afterRun()
   }
   settleSaves();
 
+  // the folders mappings() made for conversions that are not in the game folder themselves
+  if (!gameRunning()) {
+    for (const auto& c : conversions()) {
+      if (QFileInfo::exists(m_path + "/" + c.folder + "/gameinfo.txt")) {
+        continue;
+      }
+      for (const char* d : {"/save", "/screenshots", "/cfg", ""}) {
+        QDir().rmdir(m_path + "/" + c.folder + d);  // fails when something is in it
+      }
+    }
+  }
+
   // settings a mod wrote for the first time go to the mod they belong to
   const auto list = m_organizer->modList();
   for (const QString& name : list->allModsByProfilePriority()) {
@@ -1020,6 +1124,12 @@ VersionInfo Installer::version() const
   return CodeVersion;
 }
 
+QStringList Installer::conversionFolders() const
+{
+  const auto* game = dynamic_cast<const Game*>(m_organizer->managedGame());
+  return game ? game->conversionFolders() : QStringList();
+}
+
 bool Installer::isArchiveSupported(std::shared_ptr<const IFileTree> tree) const
 {
   // an installer with choices knows better
@@ -1028,14 +1138,15 @@ bool Installer::isArchiveSupported(std::shared_ptr<const IFileTree> tree) const
       return false;
     }
   }
-  return recognize(nodeOf(tree, 6)).shape != Shape::Unknown;
+  return recognize(nodeOf(tree, 6), conversionFolders()).shape != Shape::Unknown;
 }
 
 IPluginInstaller::EInstallResult Installer::install(GuessedValue<QString>& modName,
                                                     std::shared_ptr<IFileTree>& tree,
                                                     QString&, int&)
 {
-  const Layout layout = recognize(nodeOf(tree, 6));
+  const QStringList conversions = conversionFolders();
+  const Layout layout           = recognize(nodeOf(tree, 6), conversions);
 
   std::shared_ptr<IFileTree> from = tree;
   if (!layout.root.isEmpty()) {
@@ -1085,6 +1196,11 @@ IPluginInstaller::EInstallResult Installer::install(GuessedValue<QString>& modNa
              everything);
     break;
 
+  case Shape::Conversion:
+    // it is started with -game <folder>; a folder in the download already has the right name
+    moveInto(layout.root.isEmpty() ? folder : layout.root.last(), everything);
+    break;
+
   case Shape::Assets: {
     QMessageBox box(QMessageBox::Question, tr("Where do these files belong?"),
                     tr("\"%1\" holds game files (models, sounds, texts, ...), but does not "
@@ -1099,15 +1215,21 @@ IPluginInstaller::EInstallResult Installer::install(GuessedValue<QString>& modNa
     auto* blse   = box.addButton(tr("BLSE mod"), QMessageBox::AcceptRole);
     auto* patch  = box.addButton(tr("Unofficial_Patch"), QMessageBox::ActionRole);
     auto* game   = box.addButton(tr("Vampire"), QMessageBox::ActionRole);
+    std::map<QAbstractButton*, QString> others;
+    for (const QString& c : conversions) {
+      others[box.addButton(QString(c).replace('&', "&&"), QMessageBox::ActionRole)] = c;
+    }
     auto* cancel = box.addButton(QMessageBox::Cancel);
     box.setDefaultButton(blse);
     box.exec();
     if (box.clickedButton() == cancel) {
       return RESULT_CANCELED;
     }
-    moveInto(box.clickedButton() == patch  ? QString("Unofficial_Patch")
-             : box.clickedButton() == game ? QString("Vampire")
-                                           : BlseModsDir + "/" + folder,
+    const auto other = others.find(box.clickedButton());
+    moveInto(other != others.end()         ? other->second
+             : box.clickedButton() == patch ? QString("Unofficial_Patch")
+             : box.clickedButton() == game  ? QString("Vampire")
+                                            : BlseModsDir + "/" + folder,
              everything);
     break;
   }

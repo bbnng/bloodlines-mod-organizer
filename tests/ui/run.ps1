@@ -36,7 +36,14 @@ if(!(Test-Path "$z\needy.zip")){
  Zip 'two_mods.zip' @{'pack_one\mod.ini'="[mod]`r`nname = Pack One`r`nversion = 1.0`r`n";'pack_one\blse\items.txt'='x';'pack_two\mod.ini'="[mod]`r`nname = Pack Two`r`n";'pack_two\blse\scripts\t.py'=''}
  Zip 'needy.zip' @{'needy\mod.ini'="[mod]`r`nname = Needy`r`nversion = 0.1`r`nrequires = not_there >= 2.0, engine_fixes`r`n";'needy\blse\scripts\n.py'=''}
 }
+# a total conversion like Clan Quest UPgraded, an addition for it
+if(!(Test-Path "$z\conversion_add.zip")){
+ Zip 'conversion.zip' @{'TQM\gameinfo.txt'="`"GameInfo`"`r`n{`r`n    Game    `"Test Quest: Mod`"`r`n}`r`n";'TQM\cfg\user.cfg'='u';'TQM\materials\test\skin.vmt'='conversion'}
+ Zip 'conversion_add.zip' @{'TQM\materials\test\skin.vmt'='addition'}
+}
 W "$app\portable.txt" ''
+# as Windows' own unpacker leaves them; the second one is not a part of the program
+if($Starts -lt 0 -and !$Saves){ W "$app\plugins\stranger.dll" 'x'; foreach($f in 'helper.exe','plugins\stranger.dll'){ Set-Content "$app\$f" -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3" } }
 W "$app\ModOrganizer.ini" "[General]`r`ngameName=Vampire: The Masquerade - Bloodlines`r`ngamePath=@ByteArray($($g -replace '\\','\\'))`r`nselected_profile=@ByteArray(Default)`r`nfirst_start=true`r`n`r`n[Settings]`r`noffline_mode=true`r`n$(if($Saves){"profile_local_saves=true`r`nprofile_local_inis=true`r`n"})"
 Add-Type @"
 using System;using System.Runtime.InteropServices;

@@ -66,6 +66,17 @@ public:
   // Vampire.exe always gets the folder to play, however it is started from here
   QString startArguments(const QFileInfo& binary, const QString& arguments) const;
   QStringList playerFolders() const;  // saves and screenshots, inside the game folder
+
+  // Total conversions have a folder of their own beside Vampire, with a gameinfo.txt, and are
+  // started with -game <folder>. They lie in the game folder or in a mod.
+  struct Conversion
+  {
+    QString folder, title;
+    bool operator==(const Conversion&) const = default;
+  };
+  std::vector<Conversion> conversions() const;  // the ones that can be played now
+  QStringList conversionFolders() const;        // also those of mods that are off
+  MOBase::ExecutableInfo executableFor(const QString& title, const QString& folder) const;
   void profileChosen(MOBase::IProfile* profile);
   QString patchVersion() const;  // of the Unofficial Patch, empty without it
   QString getLauncherName() const override { return {}; }
@@ -80,6 +91,9 @@ public:
   // IPluginFileMapper
   MappingType mappings() const override;
 
+signals:
+  void conversionsChanged();
+
 private:
   enum Problem : unsigned int
   {
@@ -92,6 +106,7 @@ private:
 
   QString contentFolder() const;  // Unofficial_Patch when it is there, else Vampire
   bool patchInstalled() const;
+  void lookForConversions();
   void modsSwitched(const std::map<QString, MOBase::IModList::ModStates>& mods);
   void afterRun();
   void lookForProblems();
@@ -119,6 +134,11 @@ private:
   // touched: they are looked for when something changed, and only handed out there
   mutable std::mutex m_problemsMutex;
   std::vector<unsigned int> m_problems;
+
+  // the same: mods are looked through on other threads
+  mutable std::mutex m_conversionsMutex;
+  std::vector<Conversion> m_conversions;
+  QStringList m_conversionFolders;
 };
 
 class Installer : public MOBase::IPluginInstallerSimple
@@ -143,6 +163,7 @@ public:
                          int& nexusID) override;
 
 private:
+  QStringList conversionFolders() const;
   MOBase::IOrganizer* m_organizer = nullptr;
 };
 

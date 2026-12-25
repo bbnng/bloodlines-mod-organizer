@@ -117,9 +117,25 @@ bool isFileBlocked(const QFileInfo& fi)
   }
 
   // file is blocked
-  log::warn("{}", QObject::tr("'%1': file is blocked (%2)").arg(path).arg(toString(z)));
-
+  log::debug("'{}': zone id is {}", adsPath, toString(z));
   return true;
+}
+
+// Windows' own unpacker marks what comes out of a downloaded zip. Whoever starts this program
+// has decided to trust it, so its own files lose the mark; other files keep it.
+//
+bool unblockOwnFile(const QFileInfo& fi)
+{
+  static const QStringList programs = {
+      "bloodlinesmodorganizer.exe", "helper.exe",          "nxmhandler.exe",
+      "qtwebengineprocess.exe",     "usvfs_proxy_x64.exe", "usvfs_proxy_x86.exe"};
+  const QDir app(QCoreApplication::applicationDirPath());
+  const QDir dir = fi.dir();
+  const bool own = dir == app ? programs.contains(fi.fileName().toLower()) ||
+                                    fi.suffix().compare("dll", Qt::CaseInsensitive) == 0
+                              : dir == QDir(app.filePath("dlls")) ||
+                                    dir == QDir(app.filePath("platforms"));
+  return own && QFile::remove(fi.absoluteFilePath() + ":Zone.Identifier");
 }
 
 int checkBlockedFiles(const QDir& dir)
@@ -148,9 +164,17 @@ int checkBlockedFiles(const QDir& dir)
 
   // checking each file in this directory
   for (auto&& fi : files) {
-    if (isFileBlocked(fi)) {
-      ++n;
+    if (!isFileBlocked(fi)) {
+      continue;
     }
+    if (unblockOwnFile(fi)) {
+      log::info("'{}': removed Windows' mark for downloaded files", fi.absoluteFilePath());
+      continue;
+    }
+    log::warn("{}", QObject::tr("'%1': file is blocked (%2)")
+                        .arg(fi.absoluteFilePath())
+                        .arg(toString(SecurityZone::Internet)));
+    ++n;
   }
 
   return n;

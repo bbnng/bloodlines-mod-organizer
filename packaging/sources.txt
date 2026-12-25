@@ -1,5 +1,5 @@
 # The other parts of the program, each at a fixed commit: folder, address, commit
-usvfs https://github.com/bbnng/usvfs 2f8a20bfe7cda4f920766eb653c7cf97eeb93562
+usvfs https://github.com/bbnng/usvfs f056bc01d5d0de73613fd4a521f60f259d1cac9e
 modorganizer-nxmhandler https://github.com/bbnng/modorganizer-nxmhandler a79df2b81979a0a24829a3ab44dba380bc83d847
 cmake_common https://github.com/ModOrganizer2/cmake_common 8287612282c77028dedf54151fabfddff47d72bf
 modorganizer-uibase https://github.com/ModOrganizer2/modorganizer-uibase edc09d390348244c2e00d189058140bae5d92934

@@ -34,8 +34,8 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 
 using namespace MOBase;
 
-// one for each program folder: two copies of the program must not share their files, but
-// a restarted one finds the game it left running
+// one for each program folder: two copies of the program must not share their files,
+// but a restarted one finds the game it left running
 static std::string instanceName()
 {
   const QByteArray folder =
@@ -82,9 +82,13 @@ void LogWorker::process()
 
   int noLogCycles = 0;
   while (!m_QuitRequested) {
-    if (usvfsGetLogMessages(&m_Buffer[0], m_Buffer.size(), false)) {
+    int batch = 0;
+    while (batch < 256 && usvfsGetLogMessages(&m_Buffer[0], m_Buffer.size(), false)) {
       m_LogFile.write(m_Buffer.c_str());
       m_LogFile.write("\n");
+      ++batch;
+    }
+    if (batch > 0) {
       m_LogFile.flush();
       noLogCycles = 0;
     } else {
@@ -213,7 +217,7 @@ void UsvfsConnector::updateMapping(const MappingType& mapping)
   QProgressDialog progress(qApp->activeWindow());
   progress.setLabelText(tr("Preparing vfs"));
   progress.setMaximum(static_cast<int>(mapping.size()));
-  progress.show();
+  progress.setMinimumDuration(250);
 
   int value = 0;
   int files = 0;
@@ -223,13 +227,16 @@ void UsvfsConnector::updateMapping(const MappingType& mapping)
 
   usvfsClearVirtualMappings();
 
-  for (auto map : mapping) {
+  for (const auto& map : mapping) {
     if (progress.wasCanceled()) {
       usvfsClearVirtualMappings();
       throw UsvfsConnectorException("VFS mapping canceled by user");
     }
-    progress.setValue(value++);
-    if (value % 10 == 0) {
+    ++value;
+    // usually done before a window would be of any use
+    if (std::chrono::high_resolution_clock::now() - start >=
+        std::chrono::milliseconds(250)) {
+      progress.setValue(value);
       QCoreApplication::processEvents();
     }
 

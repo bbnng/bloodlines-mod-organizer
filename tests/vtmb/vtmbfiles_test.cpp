@@ -217,6 +217,70 @@ static void inside()
   for (const char* p : {"../x", "a/../../x", "a\\..\\x", "C:/x", "c:x", "/x", "\\\\srv\\x", "a/.. /x", "a/...", "x.dll:stream"}) CHECK(!staysInside(p));
 }
 
+static void redirects()
+{
+  // parse, lookup, set, clear, rename, remove, round-trip, empty removes file
+  auto r = FolderRedirects::parse("#1 Skins=TQM\r\n\r\nSkin A=Comp_Mod\r\nA=B Mod = CQU\r\n");
+  EQ(r.target("Skin A").toUtf8(), "Comp_Mod"); EQ(r.target("#1 Skins").toUtf8(), "TQM");
+  EQ(r.target("skin a").toUtf8(), "Comp_Mod");
+  EQ(r.target("A=B Mod").toUtf8(), "CQU");
+  EQ(r.target("Missing").toUtf8(), "");
+
+  r.set("skin a", "Vampire");
+  EQ(r.target("Skin A").toUtf8(), "Vampire");
+  CHECK(r.renameMod("Skin A", "Better Skin"));
+  CHECK(r.target("Skin A").isEmpty() && r.target("Better Skin") == "Vampire");
+  CHECK(!r.renameMod("No Such Mod", "Other"));
+  CHECK(r.removeMod("#1 Skins") && r.removeMod("A=B Mod") && !r.removeMod("A=B Mod"));
+
+  QTemporaryDir d;
+  const QString f = d.path() + "/" + FolderRedirectsFile;
+  CHECK(r.write(f) && QFileInfo::exists(f));
+  EQ(FolderRedirects::read(f).toBytes(), r.toBytes());
+  r.set("Better Skin", "");
+  CHECK(r.empty() && r.write(f) && !QFileInfo::exists(f));
+
+  // content folder selection and deterministic merge order
+  CHECK(contentFolders({"Bin", "Unofficial_Patch", "Vampire", "TQM", "Comp_Mod", "Docs"}, {"TQM", "Comp_Mod"}) ==
+        QStringList({"Vampire", "Unofficial_Patch", "Comp_Mod", "TQM"}));
+  CHECK(contentFolders({"Bin", "Docs"}, {"TQM"}).isEmpty());
+
+  // eligibility and plans on real folders
+  auto mk = [&](const QString& rel) {
+    QDir().mkpath(QFileInfo(d.path() + "/" + rel).absolutePath());
+    QFile out(d.path() + "/" + rel);
+    (void)out.open(QIODevice::WriteOnly);
+    out.write("x");
+  };
+  mk("skin/Unofficial_Patch/materials/a.vmt");
+  mk("hybrid/Bin/loader/blse/mods/foo/mod.ini");
+  mk("hybrid/Vampire/materials/a.vmt");
+  mk("hybrid/Unofficial_Patch/materials/a.vmt");
+  mk("blse_only/Bin/loader/blse/mods/bar/mod.ini");
+  mk("patch_mod/Unofficial_Patch/gameinfo.txt");
+  mk("patch_exe/Vampire.exe");
+  mk("patch_exe/Unofficial_Patch/materials/a.vmt");
+  mk("conv_mod/TQM/gameinfo.txt");
+
+  CHECK(!isGameFolderProvider(d.path() + "/skin") && canRedirectMod(d.path() + "/skin", {"TQM"}));
+  QStringList hybridFolders;
+  CHECK(canRedirectMod(d.path() + "/hybrid", {"TQM"}, &hybridFolders) &&
+        hybridFolders == QStringList({"Vampire", "Unofficial_Patch"}));
+  CHECK(!canRedirectMod(d.path() + "/blse_only", {"TQM"}));
+  CHECK(isGameFolderProvider(d.path() + "/patch_mod") && !canRedirectMod(d.path() + "/patch_mod", {"TQM"}));
+  CHECK(isGameFolderProvider(d.path() + "/patch_exe") && !canRedirectMod(d.path() + "/patch_exe", {"TQM"}));
+  CHECK(isGameFolderProvider(d.path() + "/conv_mod") && !canRedirectMod(d.path() + "/conv_mod", {"TQM"}));
+
+  auto p = planModRedirect(d.path() + "/skin", "", {"TQM"}, true);
+  CHECK(!p.redirected);
+  p = planModRedirect(d.path() + "/skin", "TQM", {"TQM"}, true);
+  CHECK(p.redirected && p.targetAvailable && p.targetFolder == "TQM" && p.contentFolders == QStringList({"Unofficial_Patch"}));
+  p = planModRedirect(d.path() + "/skin", "TQM", {"TQM"}, false);
+  CHECK(p.redirected && !p.targetAvailable && p.targetFolder == "TQM");
+  p = planModRedirect(d.path() + "/conv_mod", "Unofficial_Patch", {"TQM"}, true);
+  CHECK(!p.redirected);
+}
+
 static void real(const QString& vtm)
 {
   if (QFileInfo::exists(vtm)) std::printf("blse.vtm version: \"%s\"\n", qPrintable(blseVersion(vtm)));
@@ -226,7 +290,7 @@ static void real(const QString& vtm)
 
 int main(int argc, char** argv)
 {
-  versions(); manifest(); loadOrder(); sync(); requirements(); files(); downloads(); settings(); start(); conversions(); inside(); saves();
+  versions(); manifest(); loadOrder(); sync(); requirements(); files(); downloads(); settings(); start(); conversions(); inside(); redirects(); saves();
   if (argc > 1) real(QString::fromLocal8Bit(argv[1]));
   std::printf("%d checks, %d failed\n", checks, failed);
   return failed != 0;

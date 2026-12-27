@@ -2559,6 +2559,9 @@ void MainWindow::showError(const QString& message)
 void MainWindow::modRenamed(const QString& oldName, const QString& newName)
 {
   Profile::renameModInAllProfiles(oldName, newName);
+  if (auto* game = dynamic_cast<const vtmb::Game*>(m_OrganizerCore.managedGame())) {
+    const_cast<vtmb::Game*>(game)->reloadRedirects();
+  }
 
   // immediately refresh the active profile because the data in memory is invalid
   m_OrganizerCore.currentProfile()->refreshModStatus();
@@ -2579,6 +2582,14 @@ void MainWindow::modRenamed(const QString& oldName, const QString& newName)
 void MainWindow::fileMoved(const QString& filePath, const QString& oldOriginName,
                            const QString& newOriginName)
 {
+  // the path in a mod is another one than in the game when its folder is redirected
+  if (auto* game = dynamic_cast<const vtmb::Game*>(m_OrganizerCore.managedGame());
+      game && (!game->modFolder(oldOriginName).isEmpty() ||
+               !game->modFolder(newOriginName).isEmpty())) {
+    m_OrganizerCore.refreshDirectoryStructure();
+    return;
+  }
+
   const FileEntryPtr filePtr =
       m_OrganizerCore.directoryStructure()->findFile(ToWString(filePath));
   if (filePtr.get() != nullptr) {
@@ -3019,8 +3030,14 @@ void MainWindow::originModified(int originID)
   QString path       = QString::fromStdWString(origin.getPath());
   QString modDataDir = m_OrganizerCore.managedGame()->modDataDirectory();
   path               = modDataDir.isEmpty() ? path : path + "/" + modDataDir;
+  DirectoryEntry::OriginRedirect redirect;
+  if (auto* game = dynamic_cast<const vtmb::Game*>(m_OrganizerCore.managedGame())) {
+    redirect = DirectoryRefresher::toOriginRedirect(
+        game->redirectPlanFor(ToQString(origin.getName()), path));
+  }
   m_OrganizerCore.directoryStructure()->addFromOrigin(
-      origin.getName(), path.toStdWString(), origin.getPriority(), dummy);
+      origin.getName(), path.toStdWString(), origin.getPriority(), dummy,
+      redirect.active() ? &redirect : nullptr);
 
   DirectoryRefresher::cleanStructure(m_OrganizerCore.directoryStructure());
 }

@@ -80,14 +80,25 @@ public:
 
   const DirectoryEntry* getParent() const { return m_Parent; }
 
+  struct OriginRedirect
+  {
+    std::vector<std::wstring> skipTopDirsLc;  // lower case top-level dirs to skip/redirect
+    std::wstring targetTopDir;                // empty when target folder is unavailable
+    std::vector<std::wstring> sourceTopDirs;  // merge order (lowest to highest precedence)
+
+    bool active() const { return !skipTopDirsLc.empty(); }
+  };
+
   // add files to this directory (and subdirectories) from the specified origin.
   // That origin may exist or not
   void addFromOrigin(const std::wstring& originName, const std::wstring& directory,
-                     int priority, DirectoryStats& stats);
+                     int priority, DirectoryStats& stats,
+                     const OriginRedirect* redirect = nullptr);
 
   void addFromOrigin(env::DirectoryWalker& walker, const std::wstring& originName,
                      const std::wstring& directory, int priority,
-                     DirectoryStats& stats);
+                     DirectoryStats& stats,
+                     const OriginRedirect* redirect = nullptr);
 
   void addFromAllBSAs(const std::wstring& originName, const std::wstring& directory,
                       int priority, const std::vector<std::wstring>& archives,

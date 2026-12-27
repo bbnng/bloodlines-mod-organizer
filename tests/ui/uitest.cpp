@@ -15,6 +15,7 @@
 #include <QFileInfo>
 #include <QLabel>
 #include <QMainWindow>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -376,6 +377,202 @@ void UiTest::run()
     QDir(folder).removeRecursively(); check(QDir().rename(away, folder), "the patch is back in the game folder"); m_o->refresh(true); wait(1500);
     list->setActive("Loose Files", false); wait(1000); list->setActive("Loose Files", true); wait(1500);
     check(!missing(), "and found there");
+  }
+
+  // ---- per-profile game folder redirects
+  {
+    auto* profileBox = m_window->findChild<QComboBox*>("profileBox");
+    const QString log = m_game + "/Bin/loader/blse/blse.log";
+    const QString defaultProfileName = m_o->profile()->name();
+    const QString defaultProfileDir = m_o->profilePath();
+    const QString profilesRoot = QFileInfo(QDir::cleanPath(defaultProfileDir)).absolutePath();
+    const QString secondProfileName = "QuestProfile";
+    const QString secondProfileDir = profilesRoot + "/" + secondProfileName;
+
+    // enable Test Quest and copy current profile to a second profile
+    list->setActive("Test Quest", true); wait(400);
+    QDir().mkpath(secondProfileDir);
+    for (const QFileInfo& fi : QDir(defaultProfileDir).entryInfoList(QDir::Files | QDir::NoDotAndDotDot)) {
+      QFile::copy(fi.absoluteFilePath(), secondProfileDir + "/" + fi.fileName());
+    }
+    profileBox->addItem(secondProfileName);
+    profileBox->setCurrentText(secondProfileName);
+    until([&] { return m_o->profile()->name() == secondProfileName; }, 5000);
+    wait(400);
+
+    auto modRow = [&](const QString& modName) {
+      auto* m = view->model();
+      for (int r = 0; r < m->rowCount(); ++r) {
+        if (m->index(r, 0).data(Qt::EditRole).toString() == modName) return r;
+      }
+      return -1;
+    };
+    auto modDisplay = [&](const QString& modName) {
+      const int r = modRow(modName);
+      return r >= 0 ? view->model()->index(r, 0).data(Qt::DisplayRole).toString() : QString();
+    };
+    auto modConflict = [&](const QString& modName) {
+      const int r = modRow(modName);
+      return r >= 0 ? view->model()->index(r, 1).data(Qt::ToolTipRole).toString().remove(QRegularExpression("<[^>]*>")).simplified() : QString();
+    };
+    auto openFolderMenu = [&](const QString& modName, const std::function<void(QMenu*)>& fn) {
+      const int r = modRow(modName);
+      if (r < 0) return;
+      const QModelIndex idx = view->model()->index(r, 0);
+      view->scrollTo(idx);
+      view->setCurrentIndex(idx);
+      view->selectionModel()->select(idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+      QTimer::singleShot(100, this, [fn] {
+        if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+          QMenu* sub = nullptr;
+          for (QAction* a : menu->actions()) {
+            if (a->menu() && a->text().contains("Game folder for this profile")) { sub = a->menu(); break; }
+          }
+          fn(sub);
+          menu->close();
+        }
+      });
+      emit view->customContextMenuRequested(view->visualRect(idx).center());
+      wait(300);
+    };
+
+    // a conversion itself cannot be redirected
+    bool convHasMenu = true;
+    openFolderMenu("Test Quest", [&](QMenu* sub) { convHasMenu = (sub != nullptr); });
+    check(!convHasMenu, "a conversion mod offers no game folder redirect menu");
+
+    // redirect Loose Files (packed for Unofficial_Patch) to TQM via the right-click menu
+    bool hadMenu = false, asPackedChecked = false, clickedTqm = false;
+    openFolderMenu("Loose Files", [&](QMenu* sub) {
+      hadMenu = (sub != nullptr);
+      if (!sub) return;
+      for (QAction* a : sub->actions()) {
+        if (a->text() == "As packed") asPackedChecked = a->isChecked();
+        if (a->text() == "TQM") { clickedTqm = true; a->trigger(); }
+      }
+    });
+    until([&] { return modDisplay("Loose Files") == QString::fromUtf8("Loose Files \xE2\x86\x92 TQM"); }, 4000);
+    check(hadMenu && asPackedChecked && clickedTqm, "right-click menu redirects Loose Files to TQM");
+    check(modDisplay("Loose Files") == QString::fromUtf8("Loose Files \xE2\x86\x92 TQM"),
+          "mod list shows the redirect: " + modDisplay("Loose Files"));
+    check(text(secondProfileDir + "/vtmb_folders.txt").contains("Loose Files=TQM"),
+          "redirect is saved in the profile folder");
+    check(!exists(defaultProfileDir + "/vtmb_folders.txt"),
+          "the other profile has no redirect file");
+
+    // put Loose Files above Test Quest Add (with BLSE skin mods off in this profile so TQM mods decide)
+    list->setActive({"Skin A", "Skin B"}, false);
+    list->setPriority("Loose Files", list->priority("Test Quest Add") + 1);
+    m_o->refresh(true);
+    until([&] { return QDir::fromNativeSeparators(m_o->resolvePath("TQM/materials/test/skin.vmt")).contains("/Loose Files/", Qt::CaseInsensitive); }, 4000);
+    wait(300);
+    check(modConflict("Loose Files") == "Overwrites loose files" && modConflict("Test Quest Add") == "Redundant",
+          "conflicts match priority after redirect (Loose Files wins): " + modConflict("Loose Files") + " / " + modConflict("Test Quest Add"));
+    const QString resolved = QDir::fromNativeSeparators(m_o->resolvePath("TQM/materials/test/skin.vmt"));
+    check(resolved.compare(mods + "/Loose Files/Unofficial_Patch/materials/test/skin.vmt", Qt::CaseInsensitive) == 0,
+          "resolvePath returns the mod's real file path: " + resolved);
+
+    auto runTqm = [&](const QStringList& extra = {}, const QString& customOverwrite = {}) {
+      QFile::remove(log);
+      QStringList args = {"-game", "TQM"};
+      args.append(extra);
+      if (auto h = m_o->startApplication(m_game + "/Vampire.exe", args, "", "", customOverwrite); h != INVALID_HANDLE_VALUE) {
+        m_o->waitForApplication(h, true);
+      }
+      until([&] { return text(log).contains("end"); }, 5000);
+      wait(300);
+      return text(log);
+    };
+
+    const QString out1 = runTqm();
+    check(out1.contains("conversion skin loose") && out1.contains("skin patch"),
+          "game sees redirected mod in TQM and NOT in Unofficial_Patch: " + out1.section('\n', 0, 8));
+
+    // rewrite existing file + create new file: rewrite lands in mod's real folder, new file in Overwrite
+    const QString realSkin = mods + "/Loose Files/Unofficial_Patch/materials/test/skin.vmt";
+    const QString origSkin = text(realSkin);
+    runTqm({"-rewrite"});
+    check(text(realSkin) == "rewritten" && !exists(mods + "/Loose Files/TQM"),
+          "rewritten file lands in the redirected mod's real folder");
+    check(text(m_o->overwritePath() + "/TQM/materials/test/brand_new.vmt") == "new_in_tqm",
+          "new file in redirected folder still goes to Overwrite");
+    QFile::remove(m_o->overwritePath() + "/TQM/materials/test/brand_new.vmt");
+    QDir().rmpath(m_o->overwritePath() + "/TQM/materials/test");
+    { QFile rf(realSkin); (void)rf.open(QIODevice::WriteOnly); rf.write(origSkin.toUtf8()); }
+
+    // create files in mod instead of overwrite with a redirected mod
+    runTqm({"-newfile"}, "Loose Files");
+    const QString inMod = mods + "/Loose Files/Unofficial_Patch/materials/test/in_mod.vmt";
+    check(text(inMod) == "created_in_mod" && !exists(m_o->overwritePath() + "/TQM/materials/test/in_mod.vmt"),
+          "create files in mod instead of overwrite writes new files into the redirected mod's real folder");
+    QFile::remove(inMod);
+
+    // flip priority: Test Quest Add now wins in both the game and the conflict display
+    list->setPriority("Loose Files", list->priority("Test Quest Add"));
+    m_o->refresh(true);
+    until([&] { return QDir::fromNativeSeparators(m_o->resolvePath("TQM/materials/test/skin.vmt")).contains("/Test Quest Add/", Qt::CaseInsensitive); }, 4000);
+    wait(300);
+    check(modConflict("Test Quest Add") == "Overwrites loose files" && modConflict("Loose Files").contains("Overwritten"),
+          "flipping priority flips conflict winner: " + modConflict("Test Quest Add") + " / " + modConflict("Loose Files"));
+    const QString out2 = runTqm();
+    check(out2.contains("conversion skin addition") && out2.contains("skin patch"),
+          "and flips the winner in the game");
+
+    // a choice made while the list is still being refreshed counts too
+    auto choose = [&](const QString& folder) { openFolderMenu("Loose Files", [&](QMenu* sub) { if (sub) for (QAction* a : sub->actions()) if (a->text() == folder) a->trigger(); }); };
+    const auto from = [&](const QString& file) { return QDir::fromNativeSeparators(m_o->resolvePath(file)).contains("/Loose Files/", Qt::CaseInsensitive); };
+    list->setPriority("Loose Files", list->priority("Test Quest Add") + 1); wait(300);
+    m_o->refresh(true); choose("As packed");
+    check(until([&] { return from("Unofficial_Patch/materials/test/skin.vmt") && !from("TQM/materials/test/skin.vmt"); }, 5000) && !exists(secondProfileDir + "/vtmb_folders.txt"), "back to as packed, chosen during a refresh");
+    m_o->refresh(true); choose("TQM");
+    check(until([&] { return !from("Unofficial_Patch/materials/test/skin.vmt") && from("TQM/materials/test/skin.vmt"); }, 5000), "and redirected again");
+    list->setPriority("Loose Files", list->priority("Test Quest Add")); wait(300);
+
+    // switching profiles: Default keeps Loose Files in Unofficial_Patch, switching back restores TQM (same as restart)
+    profileBox->setCurrentText(defaultProfileName);
+    until([&] { return m_o->profile()->name() == defaultProfileName && modDisplay("Loose Files") == "Loose Files"; }, 5000);
+    wait(300);
+    check(modDisplay("Loose Files") == "Loose Files", "in the first profile Loose Files stays as packed");
+    const QString outDefault = runTqm();
+    check(outDefault.contains("skin loose") && outDefault.contains("conversion skin addition"),
+          "first profile sees Loose Files in Unofficial_Patch and not TQM");
+
+    profileBox->setCurrentText(secondProfileName);
+    until([&] { return m_o->profile()->name() == secondProfileName && modDisplay("Loose Files") == QString::fromUtf8("Loose Files \xE2\x86\x92 TQM"); }, 5000);
+    check(modDisplay("Loose Files") == QString::fromUtf8("Loose Files \xE2\x86\x92 TQM"),
+          "redirect survives reloading the profile");
+
+    // conversion switched off: choice kept, visible as (off), no stray folder in game
+    list->setActive("Test Quest", false);
+    until([&] { return modDisplay("Loose Files").contains("(off)"); }, 5000);
+    wait(300);
+    check(modDisplay("Loose Files") == QString::fromUtf8("Loose Files \xE2\x86\x92 TQM (off)"),
+          "switching conversion off marks the redirect as (off): " + modDisplay("Loose Files"));
+    check(text(secondProfileDir + "/vtmb_folders.txt").contains("Loose Files=TQM"),
+          "choice is kept when conversion is switched off");
+    check(!QDir::fromNativeSeparators(m_o->resolvePath("Unofficial_Patch/materials/test/skin.vmt")).contains("/Loose Files/", Qt::CaseInsensitive) &&
+          !QDir::fromNativeSeparators(m_o->resolvePath("TQM/materials/test/skin.vmt")).contains("/Loose Files/", Qt::CaseInsensitive),
+          "with conversion off, redirected mod is loaded in neither folder");
+    QDir(m_game + "/TQM").removeRecursively();
+    QFile::remove(log);
+    if (auto h = m_o->startApplication(m_game + "/Vampire.exe", {"-look"}); h != INVALID_HANDLE_VALUE) m_o->waitForApplication(h, true);
+    until([&] { return text(log).contains("skin "); }, 5000); wait(300);
+    check(!exists(m_game + "/TQM"), "running the game with conversion off creates no stray TQM folder");
+    check(text(log).contains("skin patch"), "and does not load Loose Files into Unofficial_Patch");
+
+    // switch conversion back on: redirect works again
+    list->setActive("Test Quest", true);
+    until([&] { return modDisplay("Loose Files") == QString::fromUtf8("Loose Files \xE2\x86\x92 TQM"); }, 5000);
+    check(modDisplay("Loose Files") == QString::fromUtf8("Loose Files \xE2\x86\x92 TQM"),
+          "re-enabling the conversion restores the redirect");
+
+    // return to Default profile and clean up the test profile
+    profileBox->setCurrentText(defaultProfileName);
+    until([&] { return m_o->profile()->name() == defaultProfileName; }, 5000);
+    list->setActive("Test Quest", false); wait(400);
+    const int secondIdx = profileBox->findText(secondProfileName);
+    if (secondIdx >= 0) profileBox->removeItem(secondIdx);
+    QDir(secondProfileDir).removeRecursively();
   }
 
   // ---- warnings

@@ -825,4 +825,198 @@ bool isSettingsFile(const QString& pathInGameFolder)
   return loader.match(p).hasMatch() || blse.match(p).hasMatch() || mod.match(p).hasMatch();
 }
 
+// ---------------------------------------------------------------------------- folder redirects
+
+FolderRedirects FolderRedirects::parse(const QByteArray& bytes)
+{
+  FolderRedirects r;
+  QString all = text(bytes);
+  all.replace("\r\n", "\n");
+  for (const QString& raw : all.split('\n')) {
+    const auto eq = raw.lastIndexOf('=');
+    if (eq < 1) {
+      continue;
+    }
+    const QString mod    = raw.left(eq).trimmed();
+    const QString folder = raw.mid(eq + 1).trimmed();
+    if (!mod.isEmpty() && !folder.isEmpty()) {
+      r.set(mod, folder);
+    }
+  }
+  return r;
+}
+
+FolderRedirects FolderRedirects::read(const QString& file)
+{
+  return parse(readAll(file));
+}
+
+QString FolderRedirects::target(const QString& mod) const
+{
+  for (auto it = m_targets.constBegin(); it != m_targets.constEnd(); ++it) {
+    if (same(it.key(), mod)) {
+      return it.value();
+    }
+  }
+  return {};
+}
+
+void FolderRedirects::set(const QString& mod, const QString& folder)
+{
+  removeMod(mod);
+  const QString clean = folder.trimmed();
+  if (!mod.isEmpty() && !clean.isEmpty()) {
+    m_targets[mod] = clean;
+  }
+}
+
+bool FolderRedirects::renameMod(const QString& oldName, const QString& newName)
+{
+  for (auto it = m_targets.begin(); it != m_targets.end(); ++it) {
+    if (same(it.key(), oldName)) {
+      const QString folder = it.value();
+      m_targets.erase(it);
+      if (!newName.isEmpty()) {
+        set(newName, folder);
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+bool FolderRedirects::removeMod(const QString& mod)
+{
+  for (auto it = m_targets.begin(); it != m_targets.end(); ++it) {
+    if (same(it.key(), mod)) {
+      m_targets.erase(it);
+      return true;
+    }
+  }
+  return false;
+}
+
+QByteArray FolderRedirects::toBytes() const
+{
+  QString s;
+  for (auto it = m_targets.constBegin(); it != m_targets.constEnd(); ++it) {
+    s += it.key() + "=" + it.value() + "\r\n";
+  }
+  return s.toUtf8();
+}
+
+bool FolderRedirects::write(const QString& file, QString* error) const
+{
+  if (m_targets.isEmpty()) {
+    if (QFileInfo::exists(file) && !QFile::remove(file)) {
+      if (error) {
+        *error = QString("could not remove %1").arg(file);
+      }
+      return false;
+    }
+    return true;
+  }
+  QDir().mkpath(QFileInfo(file).absolutePath());
+  QSaveFile f(file);
+  if (f.open(QIODevice::WriteOnly)) {
+    f.write(toBytes());
+    if (f.commit()) {
+      return true;
+    }
+  }
+  if (error) {
+    *error = f.errorString();
+  }
+  return false;
+}
+
+QStringList contentFolders(const QStringList& topDirs,
+                           const QStringList& conversionFolders)
+{
+  QString vampire, patch;
+  QStringList others;
+  for (const QString& d : topDirs) {
+    if (same(d, "Vampire")) {
+      if (vampire.isEmpty()) {
+        vampire = d;
+      }
+    } else if (same(d, "Unofficial_Patch")) {
+      if (patch.isEmpty()) {
+        patch = d;
+      }
+    } else if (conversionFolders.contains(d, Qt::CaseInsensitive) &&
+               !others.contains(d, Qt::CaseInsensitive)) {
+      others.push_back(d);
+    }
+  }
+  std::sort(others.begin(), others.end(), [](const QString& a, const QString& b) {
+    return a.compare(b, Qt::CaseInsensitive) < 0;
+  });
+  QStringList out;
+  if (!vampire.isEmpty()) {
+    out.push_back(vampire);
+  }
+  if (!patch.isEmpty()) {
+    out.push_back(patch);
+  }
+  out.append(others);
+  return out;
+}
+
+bool isGameFolderProvider(const QString& modPath)
+{
+  if (modPath.isEmpty()) {
+    return false;
+  }
+  const QDir dir(modPath);
+  const bool hasExe = QFileInfo::exists(dir.filePath("Vampire.exe"));
+  for (const QString& d : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+    if (QFileInfo::exists(dir.filePath(d + "/gameinfo.txt"))) {
+      return true;
+    }
+    if (hasExe && same(d, "Unofficial_Patch")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool canRedirectMod(const QString& modPath, const QStringList& conversionFolders,
+                    QStringList* outContentFolders)
+{
+  if (modPath.isEmpty() || isGameFolderProvider(modPath)) {
+    if (outContentFolders) {
+      outContentFolders->clear();
+    }
+    return false;
+  }
+  const QStringList topDirs =
+      QDir(modPath).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+  const QStringList folders = contentFolders(topDirs, conversionFolders);
+  if (outContentFolders) {
+    *outContentFolders = folders;
+  }
+  return !folders.isEmpty();
+}
+
+ModRedirectPlan planModRedirect(const QString& modPath, const QString& chosenTarget,
+                                const QStringList& conversionFolders,
+                                bool targetAvailable)
+{
+  ModRedirectPlan plan;
+  const QString target = chosenTarget.trimmed();
+  if (target.isEmpty()) {
+    return plan;
+  }
+  QStringList folders;
+  if (!canRedirectMod(modPath, conversionFolders, &folders)) {
+    return plan;
+  }
+  plan.redirected      = true;
+  plan.targetAvailable = targetAvailable;
+  plan.targetFolder    = target;
+  plan.contentFolders  = folders;
+  return plan;
+}
+
 }  // namespace vtmb

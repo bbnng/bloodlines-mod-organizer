@@ -2,6 +2,8 @@
 #include "fileentry.h"
 #include "fileregister.h"
 #include "originconnection.h"
+#include "util.h"
+#include <filesystem>
 
 namespace MOShared
 {
@@ -42,6 +44,87 @@ void FilesOrigin::setName(const std::wstring& name)
   }
 
   m_Name = name;
+}
+
+void FilesOrigin::setRedirect(Redirect redirect)
+{
+  std::scoped_lock lock(m_Mutex);
+  m_Redirect = std::move(redirect);
+}
+
+std::wstring FilesOrigin::resolveRealPath(std::wstring_view relativePath) const
+{
+  while (!relativePath.empty() &&
+         (relativePath.front() == L'\\' || relativePath.front() == L'/')) {
+    relativePath.remove_prefix(1);
+  }
+  if (relativePath.empty()) {
+    return m_Path;
+  }
+
+  Redirect redirect;
+  {
+    std::scoped_lock lock(m_Mutex);
+    redirect = m_Redirect;
+  }
+
+  if (!redirect.virtualTopLc.empty() && !redirect.realTops.empty()) {
+    const auto sep = relativePath.find_first_of(L"\\/");
+    const std::wstring_view first =
+        (sep == std::wstring_view::npos) ? relativePath : relativePath.substr(0, sep);
+    const std::wstring_view tail =
+        (sep == std::wstring_view::npos) ? std::wstring_view() : relativePath.substr(sep);
+    if (ToLowerCopy(first) == redirect.virtualTopLc) {
+      if (redirect.realTops.size() == 1) {
+        return m_Path + L"\\" + redirect.realTops[0] + std::wstring(tail);
+      }
+      std::error_code ec;
+      for (const auto& top : redirect.realTops) {
+        std::wstring candidate = m_Path + L"\\" + top + std::wstring(tail);
+        if (std::filesystem::exists(candidate, ec) && !ec) {
+          return candidate;
+        }
+      }
+      return m_Path + L"\\" + redirect.realTops[0] + std::wstring(tail);
+    }
+  }
+
+  return m_Path + L"\\" + std::wstring(relativePath);
+}
+
+std::wstring FilesOrigin::toVirtualPath(std::wstring_view realRelativePath) const
+{
+  while (!realRelativePath.empty() &&
+         (realRelativePath.front() == L'\\' || realRelativePath.front() == L'/')) {
+    realRelativePath.remove_prefix(1);
+  }
+  if (realRelativePath.empty()) {
+    return {};
+  }
+
+  Redirect redirect;
+  {
+    std::scoped_lock lock(m_Mutex);
+    redirect = m_Redirect;
+  }
+
+  if (!redirect.virtualTop.empty() && !redirect.realTops.empty()) {
+    const auto sep = realRelativePath.find_first_of(L"\\/");
+    const std::wstring_view first = (sep == std::wstring_view::npos)
+                                        ? realRelativePath
+                                        : realRelativePath.substr(0, sep);
+    const std::wstring_view tail  = (sep == std::wstring_view::npos)
+                                        ? std::wstring_view()
+                                        : realRelativePath.substr(sep);
+    const std::wstring firstW(first);
+    for (const auto& top : redirect.realTops) {
+      if (CaseInsensitiveEqual(firstW, top)) {
+        return redirect.virtualTop + std::wstring(tail);
+      }
+    }
+  }
+
+  return std::wstring(realRelativePath);
 }
 
 std::vector<FileEntryPtr> FilesOrigin::getFiles() const

@@ -32,6 +32,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "shared/util.h"
 #include "utility.h"
 #include "vtmb/vtmbfiles.h"
+#include "vtmb/vtmbgame.h"
 
 #include <gameplugins.h>
 
@@ -172,10 +173,54 @@ DirectoryEntry* DirectoryRefresher::stealDirectoryStructure()
   return m_Root.release();
 }
 
+DirectoryEntry::OriginRedirect
+DirectoryRefresher::toOriginRedirect(const vtmb::ModRedirectPlan& plan)
+{
+  DirectoryEntry::OriginRedirect r;
+  if (!plan.redirected) {
+    return r;
+  }
+  for (const QString& f : plan.contentFolders) {
+    r.skipTopDirsLc.push_back(f.toLower().toStdWString());
+  }
+  if (plan.targetAvailable) {
+    r.targetTopDir = plan.targetFolder.toStdWString();
+    for (const QString& f : plan.contentFolders) {
+      r.sourceTopDirs.push_back(f.toStdWString());
+    }
+  }
+  return r;
+}
+
 void DirectoryRefresher::setMods(
     const std::vector<std::tuple<QString, QString, int>>& mods,
     const std::set<QString>& managedArchives)
 {
+  auto* vtmbGame =
+      const_cast<vtmb::Game*>(dynamic_cast<const vtmb::Game*>(m_Core.managedGame()));
+  QStringList folders;
+  vtmb::FolderRedirects redirects;
+  if (vtmbGame != nullptr && m_Core.currentProfile() != nullptr) {
+    const QString profilePath = m_Core.currentProfile()->absolutePath();
+    vtmbGame->prepareForDirectoryRefresh(profilePath);
+    redirects =
+        vtmb::FolderRedirects::read(profilePath + "/" + vtmb::FolderRedirectsFile);
+  }
+  if (!redirects.empty()) {
+    QStringList activeModPaths;
+    for (const auto& mod : mods) {
+      const QString name = std::get<0>(mod);
+      if (name.compare("overwrite", Qt::CaseInsensitive) == 0) {
+        continue;
+      }
+      ModInfo::Ptr info = ModInfo::getByIndex(ModInfo::getIndex(name));
+      if (info && info->isRegular()) {
+        activeModPaths.push_back(std::get<1>(mod));
+      }
+    }
+    folders = vtmbGame->foldersAvailableIn(activeModPaths);
+  }
+
   QMutexLocker locker(&m_RefreshLock);
 
   m_Mods.clear();
@@ -185,8 +230,13 @@ void DirectoryRefresher::setMods(
     QString path       = std::get<1>(*mod);
     QString modDataDir = m_Core.managedGame()->modDataDirectory();
     path               = modDataDir.isEmpty() ? path : path + "/" + modDataDir;
-    m_Mods.push_back(
-        EntryInfo(name, path, info->stealFiles(), info->archives(), std::get<2>(*mod)));
+    DirectoryEntry::OriginRedirect redirect;
+    if (vtmbGame != nullptr && info && info->isRegular() && !redirects.empty()) {
+      redirect = toOriginRedirect(
+          vtmbGame->redirectPlanFor(name, path, redirects, folders));
+    }
+    m_Mods.push_back(EntryInfo(name, path, info->stealFiles(), info->archives(),
+                               std::get<2>(*mod), std::move(redirect)));
   }
 
   m_EnabledArchives = managedArchives;
@@ -307,7 +357,12 @@ void DirectoryRefresher::addModFilesToStructure(DirectoryEntry* directoryStructu
     stealModFilesIntoStructure(directoryStructure, modName, priority, directory,
                                stealFiles);
   } else {
-    directoryStructure->addFromOrigin(ToWString(modName), directoryW, priority, dummy);
+    DirectoryEntry::OriginRedirect redirect;
+    if (auto* vtmbGame = dynamic_cast<const vtmb::Game*>(m_Core.managedGame())) {
+      redirect = toOriginRedirect(vtmbGame->redirectPlanFor(modName, directory));
+    }
+    directoryStructure->addFromOrigin(ToWString(modName), directoryW, priority, dummy,
+                                      redirect.active() ? &redirect : nullptr);
   }
 }
 
@@ -326,7 +381,12 @@ void DirectoryRefresher::addModToStructure(DirectoryEntry* directoryStructure,
                                stealFiles);
   } else {
     std::wstring directoryW = ToWString(QDir::toNativeSeparators(directory));
-    directoryStructure->addFromOrigin(ToWString(modName), directoryW, priority, dummy);
+    DirectoryEntry::OriginRedirect redirect;
+    if (auto* vtmbGame = dynamic_cast<const vtmb::Game*>(m_Core.managedGame())) {
+      redirect = toOriginRedirect(vtmbGame->redirectPlanFor(modName, directory));
+    }
+    directoryStructure->addFromOrigin(ToWString(modName), directoryW, priority, dummy,
+                                      redirect.active() ? &redirect : nullptr);
   }
 
   if (Settings::instance().archiveParsing()) {
@@ -342,6 +402,7 @@ struct ModThread
   std::wstring modName;
   std::wstring path;
   int prio = -1;
+  DirectoryEntry::OriginRedirect redirect;
   std::vector<std::wstring> archives;
   std::set<std::wstring> enabledArchives;
   std::vector<std::wstring>* loadOrder = nullptr;
@@ -370,7 +431,8 @@ struct ModThread
     });
 
     SetThisThreadName(QString::fromStdWString(modName + L" refresher"));
-    ds->addFromOrigin(walker, modName, path, prio, *stats);
+    ds->addFromOrigin(walker, modName, path, prio, *stats,
+                      redirect.active() ? &redirect : nullptr);
 
     if (Settings::instance().archiveParsing()) {
       ds->addFromAllBSAs(modName, path, prio, archives, enabledArchives, *loadOrder,
@@ -444,6 +506,7 @@ void DirectoryRefresher::addMultipleModsFilesToStructure(
         mt.modName      = e.modName.toStdWString();
         mt.path         = QDir::toNativeSeparators(e.absolutePath).toStdWString();
         mt.prio         = prio;
+        mt.redirect     = e.redirect;
 
         mt.archives.clear();
         for (auto&& a : e.archives) {

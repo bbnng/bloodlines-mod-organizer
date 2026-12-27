@@ -83,6 +83,20 @@ public:
   QString patchVersion() const;  // of the Unofficial Patch, empty without it
   QString getLauncherName() const override { return {}; }
 
+  // Per-profile game folder redirects (e.g. a mod packed for Unofficial_Patch used in Comp_Mod).
+  bool canRedirectMod(const QString& modName) const;
+  QString modFolder(const QString& modName) const;  // empty: as packed
+  bool isFolderAvailable(const QString& folder) const;
+  QStringList foldersAvailableIn(const QStringList& activeModPaths) const;
+  void setModFolder(const QStringList& modNames, const QString& folder);
+  void reloadRedirects();
+  bool isGameRunning() const { return gameRunning(); }
+  ModRedirectPlan redirectPlanFor(const QString& modName, const QString& modPath) const;
+  ModRedirectPlan redirectPlanFor(const QString& modName, const QString& modPath,
+                                  const FolderRedirects& redirects,
+                                  const QStringList& available) const;
+  void prepareForDirectoryRefresh(const QString& profilePath);
+
   // IPluginDiagnose
   std::vector<unsigned int> activeProblems() const override;
   QString shortDescription(unsigned int key) const override;
@@ -109,7 +123,9 @@ private:
   QString contentFolder() const;  // Unofficial_Patch when it is there, else Vampire
   bool patchInGameFolder() const;
   bool loaderInstalled() const;   // what loads .vtm files, in the game folder or a mod
-  void lookForConversions();
+  void lookForConversions(bool refreshOnRedirectChange = true);
+  void removeModFromRedirects(const QString& modName);
+  void refreshAll();
   void modsSwitched(const std::map<QString, MOBase::IModList::ModStates>& mods);
   void afterRun();
   void lookForProblems();
@@ -146,6 +162,10 @@ private:
   bool m_patchInMod  = false;
   bool m_loaderInMod = false;
   QString m_modPatchVersion;
+
+  mutable std::mutex m_redirectsMutex;
+  FolderRedirects m_redirects;
+  QString m_redirectsProfile;
 };
 
 class Installer : public MOBase::IPluginInstallerSimple

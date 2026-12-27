@@ -29,6 +29,8 @@
 #include "spawn.h"
 #include "syncoverwritedialog.h"
 #include "virtualfiletree.h"
+#include "vtmb/vtmbfiles.h"
+#include "vtmb/vtmbgame.h"
 #include <ipluginmodpage.h>
 #include <questionboxmemory.h>
 #include <uibase/game_features/dataarchives.h>
@@ -1078,11 +1080,34 @@ bool OrganizerCore::previewFileWithAlternatives(QWidget* parent, QString fileNam
   if (!dirRelativePath.isAbsolute() && !relativePath.startsWith("..")) {
     fileName = relativePath;
   } else {
-    // crude: we search for the next slash after the base mod directory to skip
-    // everything up to the data-relative directory
-    int offset = settings().paths().mods().size() + 1;
-    offset     = fileName.indexOf("/", offset);
-    fileName   = fileName.mid(offset + 1);
+    const QString modsDir =
+        QDir::cleanPath(QDir::fromNativeSeparators(settings().paths().mods()));
+    const QString overwriteDir =
+        QDir::cleanPath(QDir::fromNativeSeparators(settings().paths().overwrite()));
+    if (fileName.startsWith(modsDir + "/", Qt::CaseInsensitive)) {
+      const QString afterMods = fileName.mid(modsDir.size() + 1);
+      const int slash         = afterMods.indexOf('/');
+      if (slash > 0) {
+        const QString modName  = afterMods.left(slash);
+        const QString relInMod = afterMods.mid(slash + 1);
+        if (directoryStructure()->originExists(ToWString(modName))) {
+          FilesOrigin& origin =
+              directoryStructure()->getOriginByName(ToWString(modName));
+          fileName = QDir::fromNativeSeparators(
+              ToQString(origin.toVirtualPath(ToWString(relInMod))));
+        } else {
+          fileName = relInMod;
+        }
+      }
+    } else if (fileName.startsWith(overwriteDir + "/", Qt::CaseInsensitive)) {
+      fileName = fileName.mid(overwriteDir.size() + 1);
+    } else {
+      // crude: we search for the next slash after the base mod directory to skip
+      // everything up to the data-relative directory
+      int offset = settings().paths().mods().size() + 1;
+      offset     = fileName.indexOf("/", offset);
+      fileName   = fileName.mid(offset + 1);
+    }
   }
 
   const FileEntryPtr file =
@@ -1099,7 +1124,7 @@ bool OrganizerCore::previewFileWithAlternatives(QWidget* parent, QString fileNam
   auto addFunc = [&](int originId, std::wstring archiveName = L"") {
     FilesOrigin& origin = directoryStructure()->getOriginByID(originId);
     QString filePath =
-        QDir::fromNativeSeparators(ToQString(origin.getPath())) + "/" + fileName;
+        QDir::fromNativeSeparators(ToQString(file->getFullPath(originId)));
     if (QFile::exists(filePath)) {
       // it's very possible the file doesn't exist, because it's inside an archive. we
       // don't support that
@@ -1435,16 +1460,23 @@ void OrganizerCore::updateModsInDirectoryStructure(
     QMap<unsigned int, ModInfo::Ptr> modInfo)
 {
   std::vector<DirectoryRefresher::EntryInfo> entries;
+  auto* vtmbGame = dynamic_cast<const vtmb::Game*>(managedGame());
 
   for (auto idx : modInfo.keys()) {
     QString path       = modInfo[idx]->absolutePath();
     QString modDataDir = managedGame()->modDataDirectory();
     path               = modDataDir.isEmpty() ? path : path + "/" + modDataDir;
+    DirectoryEntry::OriginRedirect redirect;
+    if (vtmbGame != nullptr && modInfo[idx]->isRegular()) {
+      redirect = DirectoryRefresher::toOriginRedirect(
+          vtmbGame->redirectPlanFor(modInfo[idx]->name(), path));
+    }
     entries.push_back({modInfo[idx]->name(),
                        path,
                        modInfo[idx]->stealFiles(),
                        {},
-                       m_CurrentProfile->getModPriority(idx)});
+                       m_CurrentProfile->getModPriority(idx),
+                       std::move(redirect)});
   }
 
   m_DirectoryRefresher->addMultipleModsFilesToStructure(m_DirectoryStructure, entries);
@@ -2084,11 +2116,67 @@ std::vector<Mapping> OrganizerCore::fileMapping(const QString& profileName,
 
   MappingType result;
 
-  auto dataMaps = game->getModMappings();
+  auto dataMaps   = game->getModMappings();
+  auto* vtmbGame  = dynamic_cast<vtmb::Game*>(game);
+  const auto mods = profile.getActiveMods();
+
+  vtmb::FolderRedirects redirects;
+  QStringList folders;
+  if (vtmbGame != nullptr) {
+    redirects = vtmb::FolderRedirects::read(profile.absolutePath() + "/" +
+                                            vtmb::FolderRedirectsFile);
+    if (!redirects.empty()) {
+      QStringList activeModPaths;
+      for (const auto& mod : mods) {
+        if (std::get<0>(mod).compare("overwrite", Qt::CaseInsensitive) == 0) {
+          continue;
+        }
+        unsigned int modIndex = ModInfo::getIndex(std::get<0>(mod));
+        ModInfo::Ptr modPtr   = ModInfo::getByIndex(modIndex);
+        if (modPtr && modPtr->isRegular()) {
+          activeModPaths.push_back(std::get<1>(mod));
+        }
+      }
+      folders = vtmbGame->foldersAvailableIn(activeModPaths);
+    }
+  }
+
+  // If the custom write target is a redirected mod, set Overwrite as the fallback root
+  // createTarget first so files created outside the redirected folder don't land in the
+  // game folder; the redirected mod's own folders then override createTarget for theirs.
+  bool customOverwriteRedirected = false;
+  if (vtmbGame != nullptr && !customOverwrite.isEmpty() && !redirects.empty()) {
+    for (const auto& mod : mods) {
+      if (std::get<0>(mod) == customOverwrite) {
+        unsigned int modIndex = ModInfo::getIndex(std::get<0>(mod));
+        ModInfo::Ptr modPtr   = ModInfo::getByIndex(modIndex);
+        if (modPtr && modPtr->isRegular()) {
+          customOverwriteRedirected =
+              vtmbGame
+                  ->redirectPlanFor(std::get<0>(mod), std::get<1>(mod), redirects,
+                                    folders)
+                  .redirected;
+        }
+        break;
+      }
+    }
+  }
+
+  QDir overwriteDir(m_Settings.paths().overwrite());
+  if (customOverwriteRedirected) {
+    for (auto dataMap : dataMaps.asKeyValueRange()) {
+      auto overwriteSubpath = overwriteDir.absoluteFilePath(dataMap.first);
+      if (QDir(overwriteSubpath).exists()) {
+        for (auto dir : dataMap.second) {
+          result.insert(result.end(), {overwriteSubpath, dir, true, true});
+        }
+      }
+    }
+  }
 
   bool overwriteActive = false;
 
-  for (const auto& mod : profile.getActiveMods()) {
+  for (const auto& mod : mods) {
     if (std::get<0>(mod).compare("overwrite", Qt::CaseInsensitive) == 0) {
       continue;
     }
@@ -2105,9 +2193,46 @@ std::vector<Mapping> OrganizerCore::fileMapping(const QString& profileName,
       for (auto dataMap : dataMaps.asKeyValueRange()) {
         auto mapDir = QDir(modDir.absoluteFilePath(dataMap.first));
         if (mapDir.exists()) {
-          for (auto dir : dataMap.second) {
-            result.insert(result.end(),
-                          {mapDir.absolutePath(), dir, true, createTarget});
+          const vtmb::ModRedirectPlan plan =
+              (vtmbGame != nullptr && dataMap.first.isEmpty() && !redirects.empty())
+                  ? vtmbGame->redirectPlanFor(std::get<0>(mod), mapDir.absolutePath(),
+                                              redirects, folders)
+                  : vtmb::ModRedirectPlan{};
+          if (plan.redirected) {
+            for (auto dir : dataMap.second) {
+              const QDir targetBase(dir);
+              for (const QFileInfo& f : mapDir.entryInfoList(
+                       QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot, QDir::Name)) {
+                if (f.fileName().compare("meta.ini", Qt::CaseInsensitive) == 0) {
+                  continue;
+                }
+                result.insert(result.end(),
+                              {f.absoluteFilePath(),
+                               targetBase.absoluteFilePath(f.fileName()), false, false});
+              }
+              for (const QFileInfo& sub : mapDir.entryInfoList(
+                       QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot, QDir::Name)) {
+                if (plan.contentFolders.contains(sub.fileName(), Qt::CaseInsensitive)) {
+                  continue;
+                }
+                result.insert(result.end(),
+                              {sub.absoluteFilePath(),
+                               targetBase.absoluteFilePath(sub.fileName()), true,
+                               createTarget});
+              }
+              if (plan.targetAvailable) {
+                const QString dst = targetBase.absoluteFilePath(plan.targetFolder);
+                for (const QString& src : plan.contentFolders) {
+                  result.insert(result.end(),
+                                {mapDir.absoluteFilePath(src), dst, true, createTarget});
+                }
+              }
+            }
+          } else {
+            for (auto dir : dataMap.second) {
+              result.insert(result.end(),
+                            {mapDir.absolutePath(), dir, true, createTarget});
+            }
           }
         }
       }
@@ -2131,7 +2256,6 @@ std::vector<Mapping> OrganizerCore::fileMapping(const QString& profileName,
     }
   }
 
-  QDir overwriteDir(m_Settings.paths().overwrite());
   for (auto dataMap : dataMaps.asKeyValueRange()) {
     auto overwriteSubpath = overwriteDir.absoluteFilePath(dataMap.first);
     if (QDir(overwriteSubpath).exists()) {

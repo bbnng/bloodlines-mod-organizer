@@ -49,6 +49,13 @@ int main(int argc, char** argv)
   // a total conversion: what it brings, a save and settings of its own
   if (strstr(cmd, "-game TQM")) {
     fprintf(out, "conversion skin %s\nits settings %s\n", get("TQM\\materials\\test\\skin.vmt").c_str(), get("TQM\\cfg\\config.cfg").c_str());
+    if (strstr(cmd, "-rewrite")) {
+      put("TQM\\materials\\test\\skin.vmt", "rewritten");
+      put("TQM\\materials\\test\\brand_new.vmt", "new_in_tqm");
+    }
+    if (strstr(cmd, "-newfile")) {
+      put("TQM\\materials\\test\\in_mod.vmt", "created_in_mod");
+    }
     put("TQM\\save\\quest.sav", "quest"); put("TQM\\cfg\\config.cfg", "volume \"0.3\"\r\n");
     fprintf(out, "end\n"); fclose(out); return 0;
   }

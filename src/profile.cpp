@@ -27,6 +27,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "settings.h"
 #include "shared/appconfig.h"
 #include "shared/util.h"
+#include "vtmb/vtmbfiles.h"
 #include <bsainvalidation.h>
 #include <localsavegames.h>
 #include <dataarchives.h>
@@ -327,6 +328,18 @@ void Profile::renameModInAllProfiles(const QString& oldName, const QString& newN
       renameModInList(modList, oldName, newName);
     else
       log::warn("Profile has no modlist.txt: {}", profileIter.filePath());
+
+    const QString redirectsFile =
+        profileIter.filePath() + "/" + vtmb::FolderRedirectsFile;
+    if (QFileInfo::exists(redirectsFile)) {
+      vtmb::FolderRedirects redirects = vtmb::FolderRedirects::read(redirectsFile);
+      if (redirects.renameMod(oldName, newName)) {
+        QString err;
+        if (!redirects.write(redirectsFile, &err)) {
+          log::warn("failed to update {}: {}", redirectsFile, err);
+        }
+      }
+    }
   }
 }
 

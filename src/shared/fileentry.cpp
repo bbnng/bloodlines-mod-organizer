@@ -220,12 +220,13 @@ std::wstring FileEntry::getFullPath(OriginID originID) const
     return {};
   }
 
-  std::wstring result = o->getPath();
+  std::wstring relPath;
 
   // all intermediate directories
-  recurseParents(result, m_Parent);
+  recurseParents(relPath, m_Parent);
+  relPath.append(L"\\").append(m_Name);
 
-  return result + L"\\" + m_Name;
+  return o->resolveRealPath(relPath);
 }
 
 std::wstring FileEntry::getRelativePath() const

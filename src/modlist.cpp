@@ -31,6 +31,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "shared/fileentry.h"
 #include "shared/filesorigin.h"
 #include "viewmarkingscrollbar.h"
+#include "vtmb/vtmbgame.h"
 #include "widgetutility.h"
 
 #include "filesystemutilities.h"
@@ -194,7 +195,20 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
         (column == COL_CONFLICTFLAGS)) {
       return QVariant();
     } else if (column == COL_NAME) {
-      return getDisplayName(modInfo);
+      QString name = getDisplayName(modInfo);
+      if (role == Qt::DisplayRole && m_Organizer != nullptr && modInfo->isRegular()) {
+        if (const auto* game =
+                dynamic_cast<const vtmb::Game*>(m_Organizer->managedGame())) {
+          const QString target = game->modFolder(modInfo->name());
+          if (!target.isEmpty()) {
+            name += QString::fromUtf8(" \xE2\x86\x92 ") + target;
+            if (!game->isFolderAvailable(target)) {
+              name += tr(" (off)");
+            }
+          }
+        }
+      }
+      return name;
     } else if (column == COL_VERSION) {
       VersionInfo verInfo = modInfo->version();
       QString version     = verInfo.displayString();
@@ -360,6 +374,14 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
         return QBrush(Qt::darkRed);
       } else if (highlight & ModInfo::HIGHLIGHT_INVALID) {
         return QBrush(Qt::darkGray);
+      } else if (m_Organizer != nullptr && modInfo->isRegular()) {
+        if (const auto* game =
+                dynamic_cast<const vtmb::Game*>(m_Organizer->managedGame())) {
+          const QString target = game->modFolder(modInfo->name());
+          if (!target.isEmpty() && !game->isFolderAvailable(target)) {
+            return QBrush(QColor(180, 90, 0));
+          }
+        }
       }
     } else if (column == COL_VERSION) {
       if (!modInfo->newestVersion().isValid()) {
@@ -404,7 +426,24 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       return result;
     } else if (column == COL_NAME) {
       try {
-        return modInfo->getDescription();
+        QString tip = modInfo->getDescription();
+        if (m_Organizer != nullptr && modInfo->isRegular()) {
+          if (const auto* game =
+                  dynamic_cast<const vtmb::Game*>(m_Organizer->managedGame())) {
+            const QString target = game->modFolder(modInfo->name());
+            if (!target.isEmpty()) {
+              const QString note =
+                  game->isFolderAvailable(target)
+                      ? tr("Game folder for this profile: %1")
+                            .arg(target.toHtmlEscaped())
+                      : tr("Game folder for this profile: %1 (off - its files are not "
+                           "loaded while %1 is off or missing)")
+                            .arg(target.toHtmlEscaped());
+              tip = tip.isEmpty() ? note : tip + "<br><br>" + note;
+            }
+          }
+        }
+        return tip;
       } catch (const std::exception& e) {
         log::error("invalid mod description: {}", e.what());
         return QString();

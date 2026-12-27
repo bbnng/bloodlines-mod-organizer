@@ -6,6 +6,7 @@
 #include "modlistview.h"
 #include "modlistviewactions.h"
 #include "organizercore.h"
+#include "vtmb/vtmbgame.h"
 
 using namespace MOBase;
 
@@ -497,6 +498,69 @@ void ModListContextMenu::addRegularActions(ModInfo::Ptr mod)
   addAction(tr("Disable selected"), [=]() {
     m_core.modList()->setActive(m_selected, false);
   });
+
+  if (auto* game =
+          const_cast<vtmb::Game*>(dynamic_cast<const vtmb::Game*>(m_core.managedGame()))) {
+    QStringList redirectable;
+    for (const auto& idx : m_selected) {
+      const auto modIdx = idx.data(ModList::IndexRole);
+      if (!modIdx.isValid()) {
+        continue;
+      }
+      auto info = ModInfo::getByIndex(modIdx.toInt());
+      if (info && info->isRegular() && game->canRedirectMod(info->name())) {
+        redirectable.push_back(info->name());
+      }
+    }
+    if (!redirectable.isEmpty()) {
+      addSeparator();
+      const QString first = game->modFolder(redirectable.front());
+      const bool allSame  = std::all_of(
+          redirectable.begin(), redirectable.end(), [&](const QString& n) {
+            return game->modFolder(n).compare(first, Qt::CaseInsensitive) == 0;
+          });
+
+      QMenu* folderMenu  = new QMenu(tr("Game folder for this profile"), this);
+      const bool running = game->isGameRunning();
+      if (running) {
+        setToolTipsVisible(true);
+        folderMenu->setEnabled(false);
+        folderMenu->setToolTip(
+            tr("Close the game before changing a mod's game folder."));
+      }
+
+      const auto addChoice = [&](const QString& label, const QString& target) {
+        QAction* action = folderMenu->addAction(QString(label).replace('&', "&&"));
+        action->setCheckable(true);
+        action->setChecked(allSame && first.compare(target, Qt::CaseInsensitive) == 0);
+        connect(action, &QAction::triggered, [game, redirectable, target] {
+          game->setModFolder(redirectable, target);
+        });
+      };
+
+      addChoice(tr("As packed"), {});
+      folderMenu->addSeparator();
+
+      QStringList choices = {"Vampire", "Unofficial_Patch"};
+      for (const QString& c : game->conversionFolders()) {
+        if (!choices.contains(c, Qt::CaseInsensitive)) {
+          choices.push_back(c);
+        }
+      }
+      for (const QString& n : redirectable) {
+        const QString t = game->modFolder(n);
+        if (!t.isEmpty() && !choices.contains(t, Qt::CaseInsensitive)) {
+          choices.push_back(t);
+        }
+      }
+      for (const QString& c : choices) {
+        const QString label =
+            game->isFolderAvailable(c) ? c : tr("%1 (off)").arg(c);
+        addChoice(label, c);
+      }
+      addMenu(folderMenu);
+    }
+  }
 
   addSeparator();
 

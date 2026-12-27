@@ -33,6 +33,17 @@ public:
 
   const std::wstring& getPath() const { return m_Path; }
 
+  struct Redirect
+  {
+    std::wstring virtualTop;
+    std::wstring virtualTopLc;
+    std::vector<std::wstring> realTops;  // highest precedence first
+  };
+
+  void setRedirect(Redirect redirect);
+  std::wstring resolveRealPath(std::wstring_view relativePath) const;
+  std::wstring toVirtualPath(std::wstring_view realRelativePath) const;
+
   std::vector<FileEntryPtr> getFiles() const;
   FileEntryPtr findFile(FileIndex index) const;
 
@@ -57,6 +68,7 @@ private:
   std::set<FileIndex> m_Files;
   std::wstring m_Name;
   std::wstring m_Path;
+  Redirect m_Redirect;
   int m_Priority;
   boost::weak_ptr<FileRegister> m_FileRegister;
   boost::weak_ptr<OriginConnection> m_OriginConnection;

@@ -227,6 +227,56 @@ QByteArray mergeSettings(const QByteArray& fresh, const QByteArray& installed,
 // settings files inside a mod: Bin/loader/*.ini, blse/*.ini, <mod>/<mod>.ini
 bool isSettingsFile(const QString& pathInGameFolder);
 
+// ---- per-profile game folder redirects --------------------------------------------------
+inline const QString FolderRedirectsFile = QStringLiteral("vtmb_folders.txt");
+
+// Which game folder a mod's content files go to in one profile. Stored in the profile's
+// folder, one "mod=folder" line per redirected mod. Missing or empty means "as packed".
+class FolderRedirects
+{
+public:
+  static FolderRedirects parse(const QByteArray& bytes);
+  static FolderRedirects read(const QString& file);
+
+  QString target(const QString& mod) const;  // empty: as packed
+  void set(const QString& mod, const QString& folder);
+  bool renameMod(const QString& oldName, const QString& newName);
+  bool removeMod(const QString& mod);
+  bool empty() const { return m_targets.isEmpty(); }
+  QMap<QString, QString> all() const { return m_targets; }
+
+  QByteArray toBytes() const;
+  bool write(const QString& file, QString* error = nullptr) const;  // removes file when empty
+
+private:
+  QMap<QString, QString> m_targets;  // mod name -> target game folder
+};
+
+// Content folders inside a mod, in merge order (lowest to highest precedence):
+// Vampire, then Unofficial_Patch, then conversion folders alphabetically.
+QStringList contentFolders(const QStringList& topDirs,
+                           const QStringList& conversionFolders);
+
+// True when a mod provides a game folder of its own (the Unofficial Patch or a total
+// conversion) and therefore must not be redirected.
+bool isGameFolderProvider(const QString& modPath);
+
+// True when a mod has at least one content folder and is not a patch or conversion itself.
+bool canRedirectMod(const QString& modPath, const QStringList& conversionFolders,
+                    QStringList* outContentFolders = nullptr);
+
+struct ModRedirectPlan
+{
+  bool redirected      = false;
+  bool targetAvailable = true;
+  QString targetFolder;
+  QStringList contentFolders;  // in merge order (lowest to highest precedence)
+};
+
+ModRedirectPlan planModRedirect(const QString& modPath, const QString& chosenTarget,
+                                const QStringList& conversionFolders,
+                                bool targetAvailable);
+
 }  // namespace vtmb
 
 #endif  // VTMB_VTMBFILES_H

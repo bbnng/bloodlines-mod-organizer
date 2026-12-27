@@ -26,6 +26,8 @@ from the program. Switch a mod off and it is gone, without a trace.
 - **Profiles** can have their own game settings and their own saves. Your normal saves are never touched.
 - **Total conversions** with a game folder of their own, such as Clan Quest UPgraded, install like any other mod. Tick
   one and its game is in the list next to Run, with its own saves and settings.
+- **One copy of a mod for every game:** right-click a mod and choose its game folder for the current profile. A skin
+  packed for `Unofficial_Patch` can go to a total conversion in another profile.
 - **Starts the right game:** the Unofficial Patch, a total conversion or the game without the patch, whatever you choose
   next to Run.
 - A faster [virtual file system](https://github.com/bbnng/usvfs) with working fonts, so that mods like

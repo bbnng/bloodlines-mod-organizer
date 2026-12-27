@@ -602,7 +602,6 @@ bool GeneralConflictsTab::update()
   clear();
 
   if (m_tab->origin() != nullptr) {
-    const auto rootPath = m_tab->mod().absolutePath();
     std::set<const DirectoryEntry*> checkedDirs;
 
     for (const auto& file : m_tab->origin()->getFiles()) {
@@ -639,7 +638,8 @@ bool GeneralConflictsTab::update()
       // careful: these two strings are moved into createXItem() below
       QString relativeName =
           QDir::fromNativeSeparators(ToQString(file->getRelativePath()));
-      QString fileName = rootPath + relativeName;
+      QString fileName = QDir::fromNativeSeparators(
+          ToQString(file->getFullPath(m_tab->origin()->getID())));
 
       const auto who = vtmb::providers(*m_core.directoryStructure(), *file,
                                        m_tab->origin()->getID());
@@ -953,8 +953,6 @@ void AdvancedConflictsTab::update()
   clear();
 
   if (m_tab->origin() != nullptr) {
-    const auto rootPath = m_tab->mod().absolutePath();
-
     const auto& files = m_tab->origin()->getFiles();
     m_model->reserve(files.size());
     std::set<const DirectoryEntry*> checkedDirs;
@@ -992,7 +990,8 @@ void AdvancedConflictsTab::update()
       // careful: these two strings are moved into createItem() below
       QString relativeName =
           QDir::fromNativeSeparators(ToQString(file->getRelativePath()));
-      QString fileName = rootPath + relativeName;
+      QString fileName = QDir::fromNativeSeparators(
+          ToQString(file->getFullPath(m_tab->origin()->getID())));
 
       const auto who = vtmb::providers(*m_core.directoryStructure(), *file,
                                        m_tab->origin()->getID());

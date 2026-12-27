@@ -112,21 +112,72 @@ void DirectoryEntry::clear()
 
 void DirectoryEntry::addFromOrigin(const std::wstring& originName,
                                    const std::wstring& directory, int priority,
-                                   DirectoryStats& stats)
+                                   DirectoryStats& stats,
+                                   const OriginRedirect* redirect)
 {
   env::DirectoryWalker walker;
-  addFromOrigin(walker, originName, directory, priority, stats);
+  addFromOrigin(walker, originName, directory, priority, stats, redirect);
 }
 
 void DirectoryEntry::addFromOrigin(env::DirectoryWalker& walker,
                                    const std::wstring& originName,
                                    const std::wstring& directory, int priority,
-                                   DirectoryStats& stats)
+                                   DirectoryStats& stats,
+                                   const OriginRedirect* redirect)
 {
   FilesOrigin& origin = createOrigin(originName, directory, priority, stats);
 
   if (!directory.empty()) {
-    addFiles(walker, origin, directory, stats);
+    if (redirect && redirect->active()) {
+      FilesOrigin::Redirect r;
+      if (!redirect->targetTopDir.empty()) {
+        r.virtualTop   = redirect->targetTopDir;
+        r.virtualTopLc = ToLowerCopy(redirect->targetTopDir);
+        r.realTops.assign(redirect->sourceTopDirs.rbegin(),
+                          redirect->sourceTopDirs.rend());
+      }
+      origin.setRedirect(std::move(r));
+
+      std::wstring base = directory;
+      while (!base.empty() && (base.back() == L'\\' || base.back() == L'/')) {
+        base.pop_back();
+      }
+
+      WIN32_FIND_DATAW fd;
+      HANDLE h = ::FindFirstFileW((base + L"\\*").c_str(), &fd);
+      if (h != INVALID_HANDLE_VALUE) {
+        do {
+          const std::wstring_view name(fd.cFileName);
+          if (name == L"." || name == L"..") {
+            continue;
+          }
+          if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            const std::wstring lc = ToLowerCopy(name);
+            if (std::find(redirect->skipTopDirsLc.begin(),
+                          redirect->skipTopDirsLc.end(),
+                          lc) != redirect->skipTopDirsLc.end()) {
+              continue;
+            }
+            auto* sd = getSubDirectory(name, true, stats, origin.getID());
+            sd->addFiles(walker, origin, base + L"\\" + std::wstring(name), stats);
+          } else {
+            insert(name, origin, fd.ftLastWriteTime, L"", -1, stats);
+          }
+        } while (::FindNextFileW(h, &fd));
+        ::FindClose(h);
+      }
+
+      if (!redirect->targetTopDir.empty()) {
+        auto* targetDir =
+            getSubDirectory(redirect->targetTopDir, true, stats, origin.getID());
+        for (const auto& src : redirect->sourceTopDirs) {
+          targetDir->addFiles(walker, origin, base + L"\\" + src, stats);
+        }
+      }
+    } else {
+      origin.setRedirect({});
+      addFiles(walker, origin, directory, stats);
+    }
   }
 
   m_Populated = true;

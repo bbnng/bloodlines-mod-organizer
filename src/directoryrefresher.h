@@ -23,6 +23,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "profile.h"
 #include "shared/directoryentry.h"
 #include "shared/fileregisterfwd.h"
+#include "vtmb/vtmbfiles.h"
 #include <QMutex>
 #include <QObject>
 #include <QStringList>
@@ -44,9 +45,10 @@ public:
   struct EntryInfo
   {
     EntryInfo(const QString& modName, const QString& absolutePath,
-              const QStringList& stealFiles, const QStringList& archives, int priority)
+              const QStringList& stealFiles, const QStringList& archives, int priority,
+              MOShared::DirectoryEntry::OriginRedirect redirect = {})
         : modName(modName), absolutePath(absolutePath), stealFiles(stealFiles),
-          archives(archives), priority(priority)
+          archives(archives), priority(priority), redirect(std::move(redirect))
     {}
 
     QString modName;
@@ -54,7 +56,11 @@ public:
     QStringList stealFiles;
     QStringList archives;
     int priority;
+    MOShared::DirectoryEntry::OriginRedirect redirect;
   };
+
+  static MOShared::DirectoryEntry::OriginRedirect
+  toOriginRedirect(const vtmb::ModRedirectPlan& plan);
 
   DirectoryRefresher(OrganizerCore* core, std::size_t threadCount);
 

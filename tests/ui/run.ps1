@@ -41,6 +41,7 @@ if(!(Test-Path "$z\conversion_add.zip")){
  Zip 'conversion.zip' @{'TQM\gameinfo.txt'="`"GameInfo`"`r`n{`r`n    Game    `"Test Quest: Mod`"`r`n}`r`n";'TQM\cfg\user.cfg'='u';'TQM\materials\test\skin.vmt'='conversion'}
  Zip 'conversion_add.zip' @{'TQM\materials\test\skin.vmt'='addition'}
 }
+if(!(Test-Path "$z\patch.zip")){ Zip 'patch.zip' @{'Unofficial_Patch\gameinfo.txt'='Hint "Unofficial Patch 12.5: Test."';'Unofficial_Patch\cfg\default.cfg'='d';'Unofficial_Patch\materials\test\patch.vmt'='p';'Bin\loader\wesp-fixes.vtm'='x'} }
 W "$app\portable.txt" ''
 # as Windows' own unpacker leaves them; the second one is not a part of the program
 if($Starts -lt 0 -and !$Saves){ W "$app\plugins\stranger.dll" 'x'; foreach($f in 'helper.exe','plugins\stranger.dll'){ Set-Content "$app\$f" -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3" } }

@@ -4,12 +4,66 @@
 #include "instancemanager.h"
 #include "iuserinterface.h"
 #include "organizercore.h"
+#include "shared/directoryentry.h"
+#include "shared/fileentry.h"
 #include "vtmb/vtmbgame.h"
 #include <iplugingame.h>
 #include <log.h>
 #include <report.h>
 
 using namespace MOBase;
+
+namespace
+{
+// A mod can bring its own Vampire.exe. This program does not see the virtual files, so it
+// would start the one in the game folder: look up which one wins. The command line and the
+// working directory still name the game folder.
+void resolveVirtualizedBinary(OrganizerCore& core, const IPluginGame* game,
+                              spawn::SpawnParameters& sp)
+{
+  if (!sp.hooked || !game) {
+    return;
+  }
+  const auto* root = core.directoryStructure();
+  if (!root) {
+    return;
+  }
+
+  const QString rel =
+      QDir::cleanPath(game->dataDirectory().relativeFilePath(sp.binary.absoluteFilePath()));
+  if (rel.isEmpty() || rel == "." || rel.startsWith("..") || QDir::isAbsolutePath(rel)) {
+    return;
+  }
+
+  const auto* dir = root;
+  QString fileName = rel;
+  if (const int slash = rel.lastIndexOf('/'); slash >= 0) {
+    dir = const_cast<MOShared::DirectoryEntry*>(root)->findSubDirectoryRecursive(
+        rel.left(slash).toStdWString());
+    if (!dir) {
+      return;
+    }
+    fileName = rel.mid(slash + 1);
+  }
+
+  const auto file = dir->findFile(fileName.toStdWString());
+  if (!file) {
+    return;
+  }
+  bool isArchive = false;
+  file->getOrigin(isArchive);
+  if (isArchive) {
+    return;
+  }
+
+  const QFileInfo resolved(QString::fromStdWString(file->getFullPath()));
+  if (resolved.isFile() && resolved != sp.binary) {
+    log::info("{} comes from a mod: {}", sp.binary.absoluteFilePath(),
+              resolved.absoluteFilePath());
+    sp.realBinary = resolved;
+  }
+}
+}  // namespace
 
 void adjustForVirtualized(const IPluginGame* game, spawn::SpawnParameters& sp,
                           const Settings& settings)
@@ -49,7 +103,9 @@ void adjustForVirtualized(const IPluginGame* game, spawn::SpawnParameters& sp,
                           .arg(QDir::toNativeSeparators(cwdPath),
                                QDir::toNativeSeparators(binPath), sp.arguments);
 
-    sp.binary    = QFileInfo(QCoreApplication::applicationFilePath());
+    // the second copy of this program sees the virtual files and finds the right one itself
+    sp.realBinary = QFileInfo();
+    sp.binary     = QFileInfo(QCoreApplication::applicationFilePath());
     sp.arguments = cmdline;
     sp.currentDirectory.setPath(QCoreApplication::applicationDirPath());
   }
@@ -793,6 +849,9 @@ std::optional<ProcessRunner::Results> ProcessRunner::runBinary()
   if (!checkBlacklist(parent, m_sp, settings)) {
     return Error;
   }
+
+  // an active mod may bring another version of this file
+  resolveVirtualizedBinary(m_core, game, m_sp);
 
   // if the executable is inside the mods folder another instance of
   // ModOrganizer.exe is spawned instead to launch it

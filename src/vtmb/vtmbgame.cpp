@@ -387,9 +387,40 @@ QString Game::startArguments(const QFileInfo& binary, const QString& arguments) 
   return withGameFolder(arguments, "Unofficial_Patch");
 }
 
+bool Game::patchInGameFolder() const
+{
+  // while the patch is a mod, the player's saves and settings make this folder too
+  const auto all = QDir(m_path + "/Unofficial_Patch")
+                       .entryList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot);
+  return std::any_of(all.begin(), all.end(), [](const QString& f) {
+    return !QStringList{"save", "screenshots", "cfg"}.contains(f, Qt::CaseInsensitive);
+  });
+}
+
+bool Game::patchIsMod() const
+{
+  if (patchInGameFolder()) {
+    return false;
+  }
+  std::scoped_lock lock(m_conversionsMutex);
+  return m_patchInMod;
+}
+
 bool Game::patchInstalled() const
 {
-  return QFileInfo(m_path + "/Unofficial_Patch").isDir();
+  return patchInGameFolder() || patchIsMod();
+}
+
+bool Game::loaderInstalled() const
+{
+  // logs and the load order make the folder too
+  const QDir dir(m_path + "/" + LoaderDir);
+  if (dir.exists() &&
+      (patchInGameFolder() || !dir.entryList({"*.vtm"}, QDir::Files).isEmpty())) {
+    return true;
+  }
+  std::scoped_lock lock(m_conversionsMutex);
+  return m_loaderInMod;
 }
 
 QString Game::contentFolder() const
@@ -399,7 +430,8 @@ QString Game::contentFolder() const
 
 QDir Game::documentsDirectory() const
 {
-  return QDir(contentFolder() + "/cfg");
+  // a patch that is a mod has its settings apart, like a total conversion: mappings()
+  return QDir(m_path + (patchInGameFolder() ? "/Unofficial_Patch/cfg" : "/Vampire/cfg"));
 }
 
 QDir Game::savesDirectory() const
@@ -449,6 +481,19 @@ namespace
     }
     return v;
   }
+
+  QString readPatchVersion(const QString& rootPath)
+  {
+    QFile info(rootPath + "/Unofficial_Patch/gameinfo.txt");
+    if (info.open(QIODevice::ReadOnly)) {
+      static const QRegularExpression re("Unofficial Patch ([0-9]+(\\.[0-9]+)*)");
+      const auto m = re.match(QString::fromLatin1(info.readAll()));
+      if (m.hasMatch()) {
+        return m.captured(1);
+      }
+    }
+    return {};
+  }
 }  // namespace
 
 std::vector<Game::Conversion> Game::conversions() const
@@ -467,6 +512,8 @@ void Game::lookForConversions()
 {
   std::vector<Conversion> now;
   QStringList folders;
+  bool patchInMod = false, exeInMod = false, vtmInMod = false;
+  QString modPatchVersion;
   const auto add = [&](const QString& path, bool active) {
     for (const auto& c : conversionsIn(path)) {
       if (!folders.contains(c.folder, Qt::CaseInsensitive)) {
@@ -485,17 +532,42 @@ void Game::lookForConversions()
     const auto* mod = list->getMod(name);
     if (mod && !mod->isSeparator() && !mod->isForeign() && !mod->isBackup() &&
         !mod->isOverwrite()) {
-      add(mod->absolutePath(), list->state(name).testFlag(IModList::STATE_ACTIVE));
+      const bool active = list->state(name).testFlag(IModList::STATE_ACTIVE);
+      const QString p   = mod->absolutePath();
+      add(p, active);
+      if (active) {
+        // many mods have files for these folders, that does not make them the patch
+        const bool exe = QFileInfo::exists(p + "/" + binaryName());
+        if (QFileInfo::exists(p + "/Unofficial_Patch/gameinfo.txt") ||
+            (exe && QFileInfo(p + "/Unofficial_Patch").isDir())) {
+          patchInMod = true;
+          if (const QString v = readPatchVersion(p); !v.isEmpty()) {
+            modPatchVersion = v;  // the last one wins
+          }
+        }
+        exeInMod |= exe;
+        vtmInMod |= QFileInfo(p + "/" + LoaderDir).isDir();
+      }
     }
   }
 
+  // Vampire.exe itself is what loads the .vtm files
+  const bool loaderInMod = exeInMod && vtmInMod;
+  const bool patch       = patchInMod || patchInGameFolder();
   {
     std::scoped_lock lock(m_conversionsMutex);
     m_conversionFolders = folders;
-    if (now == m_conversions) {
+    const bool changed = (now != m_conversions || patch != m_patch ||
+                          patchInMod != m_patchInMod || loaderInMod != m_loaderInMod ||
+                          modPatchVersion != m_modPatchVersion);
+    m_conversions     = now;
+    m_patch           = patch;
+    m_patchInMod      = patchInMod;
+    m_loaderInMod     = loaderInMod;
+    m_modPatchVersion = modPatchVersion;
+    if (!changed) {
       return;
     }
-    m_conversions = now;
   }
   emit conversionsChanged();
 }
@@ -506,12 +578,18 @@ QStringList Game::playerFolders() const
   const auto add = [&](const QString& d) {
     dirs << d + "/save" << d + "/screenshots";
   };
+  bool addedPatch = false;
   for (const QString& d :
        gameDirectory().entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
-    if (d.compare("Vampire", Qt::CaseInsensitive) == 0 ||
-        d.compare("Unofficial_Patch", Qt::CaseInsensitive) == 0) {
+    if (d.compare("Vampire", Qt::CaseInsensitive) == 0) {
       add(d);
+    } else if (d.compare("Unofficial_Patch", Qt::CaseInsensitive) == 0) {
+      add(d);
+      addedPatch = true;
     }
+  }
+  if (!addedPatch && patchInstalled()) {
+    add("Unofficial_Patch");
   }
   for (const auto& c : conversions()) {
     add(c.folder);
@@ -571,14 +649,20 @@ MappingType Game::mappings() const
     }
   }
 
-  // A total conversion's settings: the game makes the file from the conversion's
-  // default.cfg when it runs for the first time.
+  // Settings of a total conversion, or of a patch that is a mod: the game makes the file
+  // from their default.cfg when it runs for the first time.
+  QStringList inMods;
   for (const auto& c : conversions()) {
-    const QString normal = m_path + "/" + c.folder + "/cfg";
-    const QString own =
-        profile && profile->localSettingsEnabled()
-            ? QString(profile->absolutePath() + "/settings of " + c.folder)
-            : normal;
+    inMods.push_back(c.folder);
+  }
+  if (patchIsMod()) {
+    inMods.push_back("Unofficial_Patch");
+  }
+  for (const QString& folder : inMods) {
+    const QString normal = m_path + "/" + folder + "/cfg";
+    const QString own    = profile && profile->localSettingsEnabled()
+                               ? QString(profile->absolutePath() + "/settings of " + folder)
+                               : normal;
     if (QDir().mkpath(own) && QDir().mkpath(normal)) {
       m.push_back({own + "/config.cfg", normal + "/config.cfg", false, false});
     }
@@ -620,15 +704,13 @@ QString Game::gameVersion() const
 
 QString Game::patchVersion() const
 {
-  QFile info(m_path + "/Unofficial_Patch/gameinfo.txt");
-  if (info.open(QIODevice::ReadOnly)) {
-    static const QRegularExpression re("Unofficial Patch ([0-9]+(\\.[0-9]+)*)");
-    const auto m = re.match(QString::fromLatin1(info.readAll()));
-    if (m.hasMatch()) {
-      return m.captured(1);
+  {
+    std::scoped_lock lock(m_conversionsMutex);
+    if (!m_modPatchVersion.isEmpty()) {
+      return m_modPatchVersion;
     }
   }
-  return {};
+  return readPatchVersion(m_path);
 }
 
 std::vector<std::shared_ptr<const ISaveGame>> Game::listSaves(QDir folder) const
@@ -832,6 +914,16 @@ bool Game::gameRunning() const
         found = std::filesystem::equivalent(
                     path, gameDirectory().filePath(binaryName()).toStdWString(), e) ||
                 e;
+        if (!found && m_organizer) {
+          // the one of a mod
+          const QString running = QDir::cleanPath(QString::fromWCharArray(path, size));
+          const auto under = [&](const QString& root) {
+            const QString r = QDir::cleanPath(root);
+            return !r.isEmpty() &&
+                   running.startsWith(r + "/", Qt::CaseInsensitive);
+          };
+          found = under(m_organizer->modsPath()) || under(m_organizer->overwritePath());
+        }
       }
       CloseHandle(h);
     }
@@ -845,10 +937,10 @@ void Game::afterRun()
   const QString over = m_organizer->overwritePath();
   const auto move    = [](const QString& from, const QString& to) {
     QDir().mkpath(QFileInfo(to).absolutePath());
-    if (QFileInfo::exists(to) && !QFile::remove(to)) {
-      return false;
-    }
-    return QFile::rename(from, to) || (QFile::copy(from, to) && QFile::remove(from));
+    // in one step: when it does not work, the old file is still there
+    return MoveFileExW(QDir::toNativeSeparators(from).toStdWString().c_str(),
+                       QDir::toNativeSeparators(to).toStdWString().c_str(),
+                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) != 0;
   };
 
   // BLSE makes these again whenever it needs them
@@ -887,41 +979,23 @@ void Game::afterRun()
   }
   settleSaves();
 
-  // the folders mappings() made for conversions that are not in the game folder themselves
-  if (!gameRunning()) {
+  // the folders mappings() made for conversions and a patch that are not in the game
+  // folder themselves
+  const bool running = gameRunning();
+  if (!running) {
+    QStringList modFolders;
     for (const auto& c : conversions()) {
-      if (QFileInfo::exists(m_path + "/" + c.folder + "/gameinfo.txt")) {
+      modFolders.push_back(c.folder);
+    }
+    if (patchIsMod()) {
+      modFolders.push_back("Unofficial_Patch");
+    }
+    for (const QString& folder : modFolders) {
+      if (QFileInfo::exists(m_path + "/" + folder + "/gameinfo.txt")) {
         continue;
       }
       for (const char* d : {"/save", "/screenshots", "/cfg", ""}) {
-        QDir().rmdir(m_path + "/" + c.folder + d);  // fails when something is in it
-      }
-    }
-  }
-
-  // settings a mod wrote for the first time go to the mod they belong to
-  const auto list = m_organizer->modList();
-  for (const QString& name : list->allModsByProfilePriority()) {
-    const auto* mod = list->getMod(name);
-    if (!mod || !list->state(name).testFlag(IModList::STATE_ACTIVE)) {
-      continue;
-    }
-    const auto take = [&](const QString& file) {
-      if (QFileInfo::exists(over + "/" + file) &&
-          !QFileInfo::exists(mod->absolutePath() + "/" + file)) {
-        move(over + "/" + file, mod->absolutePath() + "/" + file);
-      }
-    };
-    const QDir blse(mod->absolutePath() + "/" + BlseModsDir);
-    for (const QString& f : blse.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-      take(BlseModsDir + "/" + f + "/" + f + ".ini");
-    }
-    for (const auto& v :
-         QDir(mod->absolutePath() + "/" + LoaderDir).entryInfoList({"*.vtm"}, QDir::Files)) {
-      take(LoaderDir + "/" + v.completeBaseName() + ".ini");
-      take(LoaderDir + "/" + v.completeBaseName() + ".mcm.json");
-      if (v.fileName().compare("blse.vtm", Qt::CaseInsensitive) == 0) {
-        take(BlseDir + "/blse.ini");
+        QDir().rmdir(m_path + "/" + folder + d);  // fails when something is in it
       }
     }
   }
@@ -936,6 +1010,60 @@ void Game::afterRun()
   }
   for (const QString& f : junk) {
     QFile::remove(f);
+  }
+
+  // What a BLSE mod or .vtm plugin wrote goes to the mod it belongs to, the strongest one:
+  // in Overwrite it would be there for every profile. Not while the player plays on after
+  // "Unlock", the game would no longer find the files.
+  const auto list         = m_organizer->modList();
+  const QStringList byPri = list->allModsByProfilePriority();
+  std::set<QString> claimedBlse;
+  std::set<QString> claimedVtm;
+  for (auto it = byPri.rbegin(); !running && it != byPri.rend(); ++it) {
+    const QString& name = *it;
+    const auto* mod     = list->getMod(name);
+    if (!mod || !list->state(name).testFlag(IModList::STATE_ACTIVE)) {
+      continue;
+    }
+    const auto take = [&](const QString& file) {
+      if (QFileInfo::exists(over + "/" + file) &&
+          !QFileInfo::exists(mod->absolutePath() + "/" + file)) {
+        move(over + "/" + file, mod->absolutePath() + "/" + file);
+      }
+    };
+    const QDir blse(mod->absolutePath() + "/" + BlseModsDir);
+    for (const QString& f : blse.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+      if (!claimedBlse.insert(f.toLower()).second) {
+        continue;
+      }
+      const QString relPrefix  = BlseModsDir + "/" + f;
+      const QString overModDir = over + "/" + relPrefix;
+      if (QFileInfo(overModDir).isDir()) {
+        QStringList made;
+        for (QDirIterator fit(overModDir, QDir::Files | QDir::Hidden,
+                              QDirIterator::Subdirectories);
+             fit.hasNext();) {
+          made.push_back(fit.next());
+        }
+        for (const QString& f2 : made) {
+          const QString to = mod->absolutePath() + "/" + relPrefix + f2.mid(overModDir.size());
+          if (!move(f2, to)) {
+            log::warn("{} could not be moved to {}", f2, to);
+          }
+        }
+      }
+    }
+    for (const auto& v :
+         QDir(mod->absolutePath() + "/" + LoaderDir).entryInfoList({"*.vtm"}, QDir::Files)) {
+      if (!claimedVtm.insert(v.fileName().toLower()).second) {
+        continue;
+      }
+      take(LoaderDir + "/" + v.completeBaseName() + ".ini");
+      take(LoaderDir + "/" + v.completeBaseName() + ".mcm.json");
+      if (v.fileName().compare("blse.vtm", Qt::CaseInsensitive) == 0) {
+        take(BlseDir + "/blse.ini");
+      }
+    }
   }
 
   // folders that are empty now
@@ -967,7 +1095,7 @@ void Game::lookForProblems()
   std::vector<unsigned int> v;
   const auto rows = m_sync->rows();
 
-  if (!patchInstalled() || !QFileInfo(m_path + "/" + LoaderDir).isDir()) {
+  if (!patchInstalled() || !loaderInstalled()) {
     v.push_back(NoPatch);
   }
   if (m_sync->installedBlse().isEmpty() &&
@@ -1033,8 +1161,8 @@ QString Game::fullDescription(unsigned int key) const
   switch (key) {
   case NoPatch:
     return tr("The game loads .vtm plugins and BLSE only with the loader of the "
-              "Unofficial Patch. Install the patch into the game folder first (not as a "
-              "mod in this program), then restart this program.");
+              "Unofficial Patch. Install the patch into the game folder or as an active "
+              "mod in this program.");
   case NoBlse:
     return tr("You have BLSE mods, but no active mod and not the game folder holds "
               "Bin/loader/blse.vtm. Install BLSE like any other mod and tick it.");
@@ -1116,12 +1244,21 @@ QString Installer::author() const
 QString Installer::description() const
 {
   return tr("Recognizes how a Bloodlines mod is packed and puts its files where they "
-            "belong.");
+            "belong. Hold Shift while installing to open the Manual Installer instead.");
 }
 
 VersionInfo Installer::version() const
 {
   return CodeVersion;
+}
+
+QList<PluginSetting> Installer::settings() const
+{
+  return {PluginSetting(
+      "confirm_game_folders",
+      tr("Ask before installing a download that already has the game's folders (Vampire, "
+         "Unofficial_Patch, Bin, ...). The window has a button for the manual installer."),
+      QVariant(false))};
 }
 
 QStringList Installer::conversionFolders() const
@@ -1145,6 +1282,10 @@ IPluginInstaller::EInstallResult Installer::install(GuessedValue<QString>& modNa
                                                     std::shared_ptr<IFileTree>& tree,
                                                     QString&, int&)
 {
+  if (QApplication::keyboardModifiers().testFlag(Qt::ShiftModifier)) {
+    return RESULT_MANUALREQUESTED;
+  }
+
   const QStringList conversions = conversionFolders();
   const Layout layout           = recognize(nodeOf(tree, 6), conversions);
 
@@ -1178,6 +1319,9 @@ IPluginInstaller::EInstallResult Installer::install(GuessedValue<QString>& modNa
 
   switch (layout.shape) {
   case Shape::GameFolder:
+    if (m_organizer->pluginSetting(name(), "confirm_game_folders").toBool()) {
+      return RESULT_NOTATTEMPTED;
+    }
     if (layout.root.isEmpty()) {
       return RESULT_SUCCESS;
     }
@@ -1219,11 +1363,15 @@ IPluginInstaller::EInstallResult Installer::install(GuessedValue<QString>& modNa
     for (const QString& c : conversions) {
       others[box.addButton(QString(c).replace('&', "&&"), QMessageBox::ActionRole)] = c;
     }
+    auto* manual = box.addButton(tr("Manual..."), QMessageBox::ActionRole);
     auto* cancel = box.addButton(QMessageBox::Cancel);
     box.setDefaultButton(blse);
     box.exec();
     if (box.clickedButton() == cancel) {
       return RESULT_CANCELED;
+    }
+    if (box.clickedButton() == manual) {
+      return RESULT_MANUALREQUESTED;
     }
     const auto other = others.find(box.clickedButton());
     moveInto(other != others.end()         ? other->second

@@ -20,6 +20,7 @@ namespace
   {
     FileIndex file;
     int layer;
+    int top;  // which folder of the game folder it is in
   };
 
   // the files that stand for the same game file, only where there is more than one
@@ -29,21 +30,24 @@ namespace
     std::unordered_map<FileIndex, std::shared_ptr<std::vector<Place>>> groups;
   };
 
-  void collect(const DirectoryEntry& dir, const QString& path, OriginID game,
+  void collect(const DirectoryEntry& dir, const QString& path, OriginID game, int top,
+               const QStringList& conversions,
                std::unordered_map<QString, std::vector<Place>>& all)
   {
     dir.forEachFile([&](const FileEntry& f) {
       // files only the game itself has are no conflict
       if (f.getOrigin() != game) {
-        const auto g = gameFile(path + QString::fromStdWString(f.getName()));
+        const auto g =
+            gameFile(path + QString::fromStdWString(f.getName()), conversions);
         if (!g.key.isEmpty()) {
-          all[g.key].push_back({f.getIndex(), g.layer});
+          all[g.key].push_back({f.getIndex(), g.layer, top});
         }
       }
       return true;
     });
     dir.forEachDirectory([&](const DirectoryEntry& d) {
-      collect(d, path + QString::fromStdWString(d.getName()) + "/", game, all);
+      collect(d, path + QString::fromStdWString(d.getName()) + "/", game, top,
+              conversions, all);
       return true;
     });
   }
@@ -69,9 +73,22 @@ namespace
     l->revision = revision;
     std::unordered_map<QString, std::vector<Place>> all;
     const OriginID game = gameOrigin(root);
-    for (const wchar_t* top : {L"Bin", L"Unofficial_Patch", L"Vampire"}) {
-      if (const auto* d = root.findSubDirectory(top)) {
-        collect(*d, QString::fromWCharArray(top) + "/", game, all);
+    QStringList conversions;
+    root.forEachDirectory([&](const DirectoryEntry& d) {
+      const QString name = QString::fromStdWString(d.getName());
+      if (name.compare("Bin", Qt::CaseInsensitive) != 0 &&
+          name.compare("Unofficial_Patch", Qt::CaseInsensitive) != 0 &&
+          name.compare("Vampire", Qt::CaseInsensitive) != 0 &&
+          d.findFile(L"gameinfo.txt") != nullptr) {
+        conversions.push_back(name);
+      }
+      return true;
+    });
+    int top = 0;
+    for (const QString& name :
+         QStringList{"Bin", "Unofficial_Patch", "Vampire"} + conversions) {
+      if (const auto* d = root.findSubDirectory(name.toStdWString())) {
+        collect(*d, name + "/", game, top++, conversions, all);
       }
     }
     for (auto& [key, places] : all) {
@@ -121,9 +138,13 @@ Providers providers(const DirectoryEntry& root, const FileEntry& file, OriginID 
   };
   std::vector<One> v;
   const OriginID game = gameOrigin(root);
+  const auto own = std::find_if(it->second->begin(), it->second->end(), [&](const Place& p2) {
+    return p2.file == file.getIndex();
+  });
   for (const Place& place : *it->second) {
     const auto f = root.getFileByIndex(place.file);
-    if (!f) {
+    // the patch and the total conversions are never played together
+    if (!f || (place.layer == 1 && own->layer == 1 && place.top != own->top)) {
       continue;
     }
     const bool here = place.file == file.getIndex();

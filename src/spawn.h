@@ -46,6 +46,7 @@ namespace spawn
 struct SpawnParameters
 {
   QFileInfo binary;
+  QFileInfo realBinary;  // the mod's file that takes the place of binary, if any
   QString arguments;
   QDir currentDirectory;
   QString steamAppID;

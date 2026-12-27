@@ -206,6 +206,9 @@ static void conversions()
   EQ(chosenGameFolder("-window").toUtf8(), ""); EQ(chosenGameFolder("-gamepad x").toUtf8(), "");
   EQ(gameTitle("\"GameInfo\"\r\n{\r\n    Game    \"Clan Quest UPgraded\"\r\n    Title   \"Clan Quest UPgraded 9\"\r\n  SearchPaths {\r\n Game    |gameinfo_path|.\r\n Game CQU }}").toUtf8(), "Clan Quest UPgraded");
   EQ(gameTitle("GameInfo {\n\"game\"\t\"Vampire: The / Mod\"\n}").toUtf8(), "Vampire The Mod"); EQ(gameTitle("Game |gameinfo_path|.").toUtf8(), ""); EQ(gameTitle("").toUtf8(), "");
+  const auto cg = gameFile("Comp_Mod/materials/hud/x.vmt", {"Comp_Mod"});
+  CHECK(cg.key == "materials/hud/x.vmt" && cg.layer == 1);
+  CHECK(gameFile("Comp_Mod/save/a.sav", {"Comp_Mod"}).key.isEmpty());
 }
 
 static void inside()

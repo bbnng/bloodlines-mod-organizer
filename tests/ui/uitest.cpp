@@ -327,13 +327,58 @@ void UiTest::run()
     check(text(m_o->profilePath() + "/settings of TQM/config.cfg").contains("0.3") && !exists(m_game + "/TQM/cfg"), "its settings are in the profile");
     check(play().contains("its settings volume \"0.3\""), "and are there the next time");
     check(!exists(m_o->overwritePath() + "/TQM"), "nothing of it is left in Overwrite");
+    // its own Vampire.exe is started instead of the game's; what BLSE mods write goes to their mod
+    {
+      QFile::copy(m_game + "/Vampire.exe", mods + "/Test Quest/Vampire.exe");
+      const QString overCache = m_o->overwritePath() + "/Bin/loader/blse/mods/needy/npc_cache.txt";
+      QDir().mkpath(QFileInfo(overCache).absolutePath());
+      QFile cf(overCache); (void)cf.open(QIODevice::WriteOnly); cf.write("cached"); cf.close();
+      { QFile old(mods + "/Needy/Bin/loader/blse/mods/needy/npc_cache.txt"); (void)old.open(QIODevice::WriteOnly); old.write("old"); }
+      m_o->refresh(true); wait(1000);
+      const QString modExeOut = play();
+      check(modExeOut.contains("-game TQM") && modExeOut.contains("end"), "runs the winning mod's Vampire.exe");
+      check(text(m_o->basePath() + "/logs/mo_interface.log").contains("Vampire.exe comes from a mod: " + mods + "/Test Quest/Vampire.exe"), "and not the one in the game folder");
+      QFile::remove(log);
+      if (auto h = m_o->startApplication(m_game + "/Vampire.exe", {"-look"}, mods + "/Test Quest"); h != INVALID_HANDLE_VALUE) m_o->waitForApplication(h, true);
+      until([&] { return text(log).contains("skin "); }, 5000); wait(800);
+      check(text(log).contains("-look") && !text(log).contains("launch "), "also when it starts in a mod's folder: " + text(log).section('\n', 0, 1));
+      check(!exists(overCache) && text(mods + "/Needy/Bin/loader/blse/mods/needy/npc_cache.txt") == "cached", "runtime files created inside a BLSE mod folder move from Overwrite into that mod");
+      QFile::remove(mods + "/Test Quest/Vampire.exe");
+    }
     box->setCurrentIndex(box->findText(chosen));
     list->setActive("Test Quest", false); wait(1200);
     check(programs() == before, "switched off, it leaves the list: " + programs());
   }
 
-  // ---- warnings
   auto* game = dynamic_cast<const IPluginDiagnose*>(m_o->managedGame());
+
+  // ---- a clean game folder, the Unofficial Patch is a mod
+  {
+    auto* box = m_window->findChild<QComboBox*>("executablesListBox"); auto* run = m_window->findChild<QAbstractButton*>("startButton");
+    const QString folder = m_game + "/Unofficial_Patch", away = m_game + "/../patch away", log = m_game + "/Bin/loader/blse/blse.log";
+    auto missing = [&] { for (auto k : game->activeProblems()) if (game->shortDescription(k).contains("Patch is missing")) return true; return false; };
+    auto patchEntries = [&] { int n = 0; for (int i = 1; i < box->count(); ++i) n += box->itemText(i) == "Bloodlines" || box->itemText(i) == "Unofficial Patch"; return n; };
+    check(patchEntries() == 1, "the patch is in the list of programs once");
+    check(!missing() && QDir().rename(folder, away), "the patch leaves the game folder");
+    list->setActive("Loose Files", false); wait(1000); list->setActive("Loose Files", true); wait(1500);
+    check(missing(), "a mod with files for the patch is not the patch");
+    check(patchEntries() == 0, "it cannot be played without it");
+    check(install("patch.zip", "The Patch"), "installs the patch as a mod"); list->setActive("The Patch", true); wait(1500);
+    check(!missing() && m_o->managedGame()->gameVersion() == "12.5", "it is recognized: " + m_o->managedGame()->gameVersion());
+    check(patchEntries() == 1, "and can be played");
+    auto play = [&] { QFile::remove(log); const int i = std::max(box->findText("Bloodlines"), box->findText("Unofficial Patch")); if (i < 1) return QString("not in the list"); box->setCurrentIndex(i); run->click(); until([&] { return exists(folder + "/save/second.sav") && run->isEnabled(); }, 15000); wait(1200); return text(log); };
+    const QString one = play();
+    check(one.contains("-game Unofficial_Patch"), "Run starts it: " + one.section('\n', 0, 0));
+    check(text(folder + "/save/first.sav") == "from the game" && !exists(m_o->overwritePath() + "/Unofficial_Patch/save") && !exists(m_o->overwritePath() + "/Unofficial_Patch/cfg"), "its saves are in the game folder, not in Overwrite");
+    check(text(m_o->profilePath() + "/settings of Unofficial_Patch/config.cfg").contains("0.5"), "its settings are in the profile");
+    list->setActive("The Patch", false); wait(1500);
+    check(missing() && patchEntries() == 0, "switched off, it is missing again although its saves are there");
+    QDir(folder).removeRecursively(); check(QDir().rename(away, folder), "the patch is back in the game folder"); m_o->refresh(true); wait(1500);
+    list->setActive("Loose Files", false); wait(1000); list->setActive("Loose Files", true); wait(1500);
+    check(!missing(), "and found there");
+  }
+
+  // ---- warnings
   if (game) for (auto k : game->activeProblems()) say("warning: " + game->shortDescription(k) + " | " + QString(game->fullDescription(k)).remove(QRegularExpression("<[^>]*>")).simplified());
 
   // ---- a mod with new items goes off

@@ -78,6 +78,8 @@ public:
   QStringList conversionFolders() const;        // also those of mods that are off
   MOBase::ExecutableInfo executableFor(const QString& title, const QString& folder) const;
   void profileChosen(MOBase::IProfile* profile);
+  bool patchInstalled() const;   // in the game folder or an active mod
+  bool patchIsMod() const;       // only in a mod
   QString patchVersion() const;  // of the Unofficial Patch, empty without it
   QString getLauncherName() const override { return {}; }
 
@@ -105,7 +107,8 @@ private:
   };
 
   QString contentFolder() const;  // Unofficial_Patch when it is there, else Vampire
-  bool patchInstalled() const;
+  bool patchInGameFolder() const;
+  bool loaderInstalled() const;   // what loads .vtm files, in the game folder or a mod
   void lookForConversions();
   void modsSwitched(const std::map<QString, MOBase::IModList::ModStates>& mods);
   void afterRun();
@@ -139,6 +142,10 @@ private:
   mutable std::mutex m_conversionsMutex;
   std::vector<Conversion> m_conversions;
   QStringList m_conversionFolders;
+  bool m_patch       = false;  // anywhere
+  bool m_patchInMod  = false;
+  bool m_loaderInMod = false;
+  QString m_modPatchVersion;
 };
 
 class Installer : public MOBase::IPluginInstallerSimple
@@ -152,7 +159,7 @@ public:
   QString author() const override;
   QString description() const override;
   MOBase::VersionInfo version() const override;
-  QList<MOBase::PluginSetting> settings() const override { return {}; }
+  QList<MOBase::PluginSetting> settings() const override;
 
   unsigned int priority() const override { return 200; }  // before the general ones
   bool isManualInstaller() const override { return false; }

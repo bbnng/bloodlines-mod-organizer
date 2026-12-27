@@ -594,12 +594,13 @@ void MainWindow::setupBloodlines(vtmb::Game* game)
   });
 }
 
-// Total conversions are in the list of programs as long as they can be played. What the user
-// made or changed stays.
+// Total conversions, and the Unofficial Patch when it is a mod, are in the list of programs
+// as long as they can be played. What the user made or changed stays.
 void MainWindow::showConversions(const vtmb::Game* game)
 {
   auto& list             = *m_OrganizerCore.executablesList();
   const auto conversions = game->conversions();
+  const bool hasPatch    = game->patchInstalled();
   const QFileInfo exe(game->gameDirectory().absoluteFilePath(game->binaryName()));
   const auto same = [](const QString& a, const QString& b) {
     return a.compare(b, Qt::CaseInsensitive) == 0;
@@ -607,13 +608,14 @@ void MainWindow::showConversions(const vtmb::Game* game)
 
   QStringList shown, gone;
   for (const auto& e : list) {
-    const QString folder = vtmb::chosenGameFolder(e.arguments());
+    // without -game it is started with the patch
+    const QString folder = vtmb::chosenGameFolder(game->startArguments(exe, e.arguments()));
     if (folder.isEmpty() || e.binaryInfo() != exe) {
       continue;
     }
     shown.push_back(folder);
     const bool playable =
-        same(folder, "Vampire") || same(folder, "Unofficial_Patch") ||
+        same(folder, "Vampire") || (same(folder, "Unofficial_Patch") && hasPatch) ||
         std::any_of(conversions.begin(), conversions.end(), [&](const auto& c) {
           return same(c.folder, folder);
         });
@@ -627,6 +629,15 @@ void MainWindow::showConversions(const vtmb::Game* game)
   bool changed = !gone.isEmpty();
   for (const QString& title : gone) {
     list.remove(title);
+  }
+  if (game->patchIsMod() && !shown.contains("Unofficial_Patch", Qt::CaseInsensitive)) {
+    const QString wanted =
+        list.titleExists("Bloodlines") ? tr("Unofficial Patch") : QString("Bloodlines");
+    if (const auto title = list.makeNonConflictingTitle(wanted)) {
+      list.setExecutable(Executable(game->executableFor(*title, "Unofficial_Patch"),
+                                    Executable::UseApplicationIcon));
+      changed = true;
+    }
   }
   for (const auto& c : conversions) {
     if (!shown.contains(c.folder, Qt::CaseInsensitive)) {

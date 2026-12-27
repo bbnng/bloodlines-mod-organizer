@@ -154,10 +154,11 @@ QString blseVersion(const QString& blseVtm);
 struct GameFile
 {
   QString key;    // "materials/hud/x.vmt" in lower case; empty: not a file the game looks up
-  int layer = 0;  // higher wins: 0 Vampire, 1 Unofficial_Patch, 2 BLSE mod folder
+  int layer = 0;  // higher wins: 0 Vampire, 1 Unofficial_Patch or a conversion, 2 BLSE
 };
 
-GameFile gameFile(const QString& pathInGameFolder);
+GameFile gameFile(const QString& pathInGameFolder,
+                  const QStringList& conversions = {});
 
 // ---- downloads --------------------------------------------------------------------------
 enum class Shape

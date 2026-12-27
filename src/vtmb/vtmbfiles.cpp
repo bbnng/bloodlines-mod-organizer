@@ -488,7 +488,7 @@ QString blseVersion(const QString& blseVtm)
 
 // ---------------------------------------------------------------------------- game files
 
-GameFile gameFile(const QString& pathInGameFolder)
+GameFile gameFile(const QString& pathInGameFolder, const QStringList& conversions)
 {
   QString p = pathInGameFolder.toLower();
   p.replace('\\', '/');
@@ -522,6 +522,12 @@ GameFile gameFile(const QString& pathInGameFolder)
   };
   if (p.startsWith("unofficial_patch/")) {
     return below("unofficial_patch/", 1);
+  }
+  for (const QString& c : conversions) {
+    const QString prefix = c.toLower() + '/';
+    if (p.startsWith(prefix)) {
+      return below(prefix, 1);
+    }
   }
   if (p.startsWith("vampire/")) {
     return below("vampire/", 0);

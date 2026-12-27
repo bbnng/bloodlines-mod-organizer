@@ -403,6 +403,7 @@ void logSpawning(const SpawnParameters& sp, const QString& realCmd)
 {
   log::debug("spawning binary:\n"
              " . exe: '{}'\n"
+             " . real exe: '{}'\n"
              " . args: '{}'\n"
              " . cwd: '{}'\n"
              " . steam id: '{}'\n"
@@ -410,8 +411,9 @@ void logSpawning(const SpawnParameters& sp, const QString& realCmd)
              " . stdout: {}\n"
              " . stderr: {}\n"
              " . real cmd: '{}'",
-             sp.binary.absoluteFilePath(), sp.arguments,
-             sp.currentDirectory.absolutePath(), sp.steamAppID, sp.hooked,
+             sp.binary.absoluteFilePath(),
+             sp.realBinary.isFile() ? sp.realBinary.absoluteFilePath() : QString("(same)"),
+             sp.arguments, sp.currentDirectory.absolutePath(), sp.steamAppID, sp.hooked,
              (sp.stdOut == INVALID_HANDLE_VALUE ? "no" : "yes"),
              (sp.stdErr == INVALID_HANDLE_VALUE ? "no" : "yes"), realCmd);
 }
@@ -454,12 +456,17 @@ DWORD spawn(const SpawnParameters& sp, HANDLE& processHandle)
 
   const auto wcommandLine = commandLine.toStdWString();
   const auto wcwd         = cwd.toStdWString();
+  const auto wappName =
+      (sp.hooked && sp.realBinary.isFile())
+          ? QDir::toNativeSeparators(sp.realBinary.absoluteFilePath()).toStdWString()
+          : std::wstring();
+  const wchar_t* appName = wappName.empty() ? nullptr : wappName.c_str();
 
   const auto start = [&](DWORD flags) {
     // CreateProcess may write into the command line
     std::wstring line = wcommandLine;
     if (sp.hooked) {
-      success = ::usvfsCreateProcessHooked(nullptr, line.data(), nullptr, nullptr,
+      success = ::usvfsCreateProcessHooked(appName, line.data(), nullptr, nullptr,
                                            inheritHandles, flags, nullptr, wcwd.c_str(),
                                            &si, &pi);
     } else {

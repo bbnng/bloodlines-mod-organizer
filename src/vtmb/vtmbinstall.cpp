@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
 #include <Windows.h>
@@ -163,6 +164,29 @@ void finishInstall(const QString& mod, const KeptSettings& kept, QSettings& meta
     }
     if (meta.value("author").toString().isEmpty() && !m.author.isEmpty()) {
       meta.setValue("author", m.author);
+    }
+  }
+
+  // Unofficial Patch version from Unofficial_Patch/gameinfo.txt. A total conversion can
+  // bring that folder too: the patch's version is not its own then.
+  const auto isConversion = [&mod] {
+    for (const QString& d : QDir(mod).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+      if (d.compare("Unofficial_Patch", Qt::CaseInsensitive) != 0 &&
+          d.compare("Vampire", Qt::CaseInsensitive) != 0 &&
+          QFileInfo::exists(mod + "/" + d + "/gameinfo.txt")) {
+        return true;
+      }
+    }
+    return false;
+  };
+  if (noVersion && meta.value("version").toString().isEmpty() && !isConversion()) {
+    QFile info(mod + "/Unofficial_Patch/gameinfo.txt");
+    if (info.open(QIODevice::ReadOnly)) {
+      static const QRegularExpression re("Unofficial Patch ([0-9]+(\\.[0-9]+)*)");
+      const auto m = re.match(QString::fromLatin1(info.readAll()));
+      if (m.hasMatch()) {
+        meta.setValue("version", m.captured(1));
+      }
     }
   }
 

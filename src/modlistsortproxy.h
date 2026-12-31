@@ -42,7 +42,8 @@ public:
   {
     TypeSpecial,
     TypeCategory,
-    TypeContent
+    TypeContent,
+    TypeGameFolder
   };
 
   enum SeparatorsMode
@@ -57,10 +58,12 @@ public:
     CriteriaType type;
     int id;
     bool inverse;
+    QString text = {};
 
     bool operator==(const Criteria& other) const
     {
-      return (type == other.type) && (id == other.id) && (inverse == other.inverse);
+      return (type == other.type) && (id == other.id) && (inverse == other.inverse) &&
+             (text.compare(other.text, Qt::CaseInsensitive) == 0);
     }
 
     bool operator!=(const Criteria& other) const { return !(*this == other); }
@@ -162,6 +165,7 @@ private:
   bool criteriaMatchMod(ModInfo::Ptr info, bool enabled, const Criteria& c) const;
   bool categoryMatchesMod(ModInfo::Ptr info, bool enabled, int category) const;
   bool contentMatchesMod(ModInfo::Ptr info, bool enabled, int content) const;
+  bool gameFolderMatchesMod(ModInfo::Ptr info, const Criteria& c) const;
 };
 
 #endif  // MODLISTSORTPROXY_H

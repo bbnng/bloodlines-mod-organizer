@@ -38,17 +38,24 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <utility.h>
 
 #include <QApplication>
+#include <QComboBox>
+#include <QCompleter>
 #include <QDateTime>
 #include <QDebug>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QInputDialog>
+#include <QLabel>
 #include <QLibrary>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
 #include <QTextDocument>
+#include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <Shellapi.h>
@@ -407,9 +414,48 @@ InstallationResult InstallationManager::testOverwrite(GuessedValue<QString>& mod
       result.m_backup   = overwriteDialog.backup();
 
       if (overwriteDialog.action() == QueryOverwriteDialog::ACT_RENAME) {
-        bool ok      = false;
-        QString name = QInputDialog::getText(m_ParentWidget, tr("Mod Name"), tr("Name"),
-                                             QLineEdit::Normal, modName, &ok);
+        QDialog dlg(m_ParentWidget);
+        dlg.setWindowTitle(tr("Mod Name"));
+        dlg.setWindowFlags(dlg.windowFlags() & ~Qt::WindowContextHelpButtonHint);
+
+        auto* layout = new QVBoxLayout(&dlg);
+        layout->addWidget(new QLabel(tr("Name:"), &dlg));
+
+        auto* combo = new QComboBox(&dlg);
+        combo->setEditable(true);
+        combo->setMinimumWidth(420);
+        QStringList items;
+        const QString current = QString(modName);
+        for (const QString& variant : modName.variants()) {
+          if (!variant.isEmpty() && !items.contains(variant)) {
+            items.push_back(variant);
+          }
+        }
+        if (!current.isEmpty() && !items.contains(current)) {
+          items.prepend(current);
+        }
+        combo->addItems(items);
+        if (const int idx = combo->findText(current); idx >= 0) {
+          combo->setCurrentIndex(idx);
+        } else {
+          combo->setEditText(current);
+        }
+        if (combo->completer()) {
+          combo->completer()->setCaseSensitivity(Qt::CaseSensitive);
+        }
+        if (combo->lineEdit()) {
+          combo->lineEdit()->selectAll();
+        }
+        layout->addWidget(combo);
+
+        auto* buttons =
+            new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+        QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+        QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+        layout->addWidget(buttons);
+
+        const bool ok      = (dlg.exec() == QDialog::Accepted);
+        const QString name = combo->currentText().trimmed();
         if (ok && !name.isEmpty()) {
           modName.update(name, GUESS_USER);
           if (!ensureValidModName(modName)) {

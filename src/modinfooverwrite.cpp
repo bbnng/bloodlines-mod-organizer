@@ -4,7 +4,9 @@
 #include "shared/appconfig.h"
 
 #include "organizercore.h"
+#include "profile.h"
 #include <QApplication>
+#include <QDir>
 #include <QDirIterator>
 
 ModInfoOverwrite::ModInfoOverwrite(OrganizerCore& core) : ModInfoWithConflictInfo(core)
@@ -37,7 +39,7 @@ bool ModInfoOverwrite::isEmpty() const
 
 QString ModInfoOverwrite::absolutePath() const
 {
-  return Settings::instance().paths().overwrite();
+  return m_Core.overwritePath();
 }
 
 std::vector<ModInfo::EFlag> ModInfoOverwrite::getFlags() const
@@ -73,6 +75,12 @@ int ModInfoOverwrite::getHighlight() const
 
 QString ModInfoOverwrite::getDescription() const
 {
+  if (m_Core.currentProfile() && m_Core.currentProfile()->localOverwriteEnabled()) {
+    return tr("This pseudo mod contains files created while running this profile. "
+              "Profile-specific Overwrite is enabled, so these files stay isolated to "
+              "this profile (%1).")
+        .arg(QDir::toNativeSeparators(absolutePath()));
+  }
   return tr("This pseudo mod contains files from the virtual data tree that got "
             "modified (i.e. by the construction kit)");
 }

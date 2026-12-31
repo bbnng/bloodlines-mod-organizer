@@ -25,6 +25,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "organizercore.h"
 #include "profile.h"
 #include "qtgroupingproxy.h"
+#include "vtmb/vtmbgame.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -240,6 +241,25 @@ bool ModListSortProxy::lessThan(const QModelIndex& left, const QModelIndex& righ
       }
     }
   } break;
+  case ModList::COL_GAMEFOLDER: {
+    if (const auto* game =
+            dynamic_cast<const vtmb::Game*>(m_Organizer->managedGame())) {
+      const QString lf =
+          leftMod->isRegular() ? game->modGameFolderDisplay(leftMod->name()) : QString();
+      const QString rf = rightMod->isRegular()
+                             ? game->modGameFolderDisplay(rightMod->name())
+                             : QString();
+      if (lf.compare(rf, Qt::CaseInsensitive) != 0) {
+        if (lf.isEmpty()) {
+          lt = sortOrder() == Qt::DescendingOrder;
+        } else if (rf.isEmpty()) {
+          lt = sortOrder() == Qt::AscendingOrder;
+        } else {
+          lt = QString::compare(lf, rf, Qt::CaseInsensitive) < 0;
+        }
+      }
+    }
+  } break;
   case ModList::COL_PRIORITY: {
     if (leftMod->isBackup() != rightMod->isBackup()) {
       lt = leftMod->isBackup();
@@ -328,6 +348,11 @@ bool ModListSortProxy::criteriaMatchMod(ModInfo::Ptr info, bool enabled,
 
   case TypeContent: {
     b = contentMatchesMod(info, enabled, c.id);
+    break;
+  }
+
+  case TypeGameFolder: {
+    b = gameFolderMatchesMod(info, c);
     break;
   }
 
@@ -426,6 +451,23 @@ bool ModListSortProxy::contentMatchesMod(ModInfo::Ptr info, bool enabled,
   return info->hasContent(content);
 }
 
+bool ModListSortProxy::gameFolderMatchesMod(ModInfo::Ptr info, const Criteria& c) const
+{
+  if (!info || !info->isRegular() || m_Organizer == nullptr) {
+    return false;
+  }
+  const auto* game = dynamic_cast<const vtmb::Game*>(m_Organizer->managedGame());
+  if (!game) {
+    return false;
+  }
+  if (c.id == 0) {
+    // <Redirected>
+    return !game->modFolder(info->name()).isEmpty();
+  }
+  return game->modEffectiveGameFolders(info->name())
+      .contains(c.text, Qt::CaseInsensitive);
+}
+
 bool ModListSortProxy::filterMatchesMod(ModInfo::Ptr info, bool enabled) const
 {
   // don't check if there are no filters selected
@@ -476,6 +518,20 @@ bool ModListSortProxy::filterMatchesMod(ModInfo::Ptr info, bool enabled) const
         if (m_EnabledColumns[ModList::COL_NAME] &&
             info->name().contains(currentKeyword, Qt::CaseInsensitive)) {
           foundKeyword = true;
+        }
+
+        // search by game folder; the name shows it too when it was chosen for the mod
+        if (!foundKeyword && info->isRegular() && m_Organizer != nullptr) {
+          if (const auto* game =
+                  dynamic_cast<const vtmb::Game*>(m_Organizer->managedGame())) {
+            const QString display = m_EnabledColumns[ModList::COL_GAMEFOLDER]
+                                        ? game->modGameFolderDisplay(info->name())
+                                        : game->modFolder(info->name());
+            if (!display.isEmpty() &&
+                display.contains(currentKeyword, Qt::CaseInsensitive)) {
+              foundKeyword = true;
+            }
+          }
         }
 
         // Search by author

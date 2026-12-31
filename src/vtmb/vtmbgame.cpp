@@ -1,14 +1,22 @@
 #include "vtmbgame.h"
+#include "vtmbexeinstaller.h"
 #include "vtmbsaves.h"
 
 #include <QApplication>
+#include <QComboBox>
+#include <QCompleter>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDirIterator>
 #include <QFileIconProvider>
+#include <QLabel>
+#include <QLineEdit>
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
 #include <QTimer>
+#include <QVBoxLayout>
 #include <Windows.h>
 #include <TlHelp32.h>
 #include <filesystem>
@@ -276,6 +284,7 @@ bool Game::init(IOrganizer* organizer)
   });
   organizer->onUserInterfaceInitialized([this](QMainWindow* window) {
     m_window = window;
+    cleanupStaleInstallerStaging(m_organizer->modsPath());
     m_sync->start();
     reloadRedirects();
     lookForConversions(false);
@@ -562,20 +571,44 @@ void Game::lookForConversions(bool refreshOnRedirectChange)
     }
   }
 
-  // Vampire.exe itself is what loads the .vtm files
   const bool loaderInMod = exeInMod && vtmInMod;
   const bool patch       = patchInMod || patchInGameFolder();
+
+  // Cache each regular mod's packed content folders and BLSE presence so the mod list
+  // column, sorting and filtering stay O(1) without disk scans.
+  QMap<QString, ModFolderSummary> modFolders;
+  if (list) {
+    for (const QString& name : list->allModsByProfilePriority()) {
+      const auto* mod = list->getMod(name);
+      if (!mod || mod->isSeparator() || mod->isForeign() || mod->isBackup() ||
+          mod->isOverwrite()) {
+        continue;
+      }
+      const QString p = mod->absolutePath();
+      ModFolderSummary s;
+      const QStringList topDirs =
+          QDir(p).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+      s.contentFolders = contentFolders(topDirs, folders);
+      const QDir blseDir(p + "/" + BlseModsDir);
+      s.hasBlse = blseDir.exists() &&
+                  !blseDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty();
+      modFolders[name] = std::move(s);
+    }
+  }
+
   std::vector<Conversion> oldConversions;
   bool oldPatch = false;
   {
     std::scoped_lock lock(m_conversionsMutex);
-    m_conversionFolders = folders;
-    const bool changed = (now != m_conversions || patch != m_patch ||
-                          patchInMod != m_patchInMod || loaderInMod != m_loaderInMod ||
+    m_modFolders       = std::move(modFolders);
+    const bool changed = (now != m_conversions || folders != m_conversionFolders ||
+                          patch != m_patch || patchInMod != m_patchInMod ||
+                          loaderInMod != m_loaderInMod ||
                           modPatchVersion != m_modPatchVersion);
-    oldConversions    = m_conversions;
-    oldPatch          = m_patch;
-    m_conversions     = now;
+    oldConversions      = m_conversions;
+    oldPatch            = m_patch;
+    m_conversionFolders = folders;
+    m_conversions       = now;
     m_patch           = patch;
     m_patchInMod      = patchInMod;
     m_loaderInMod     = loaderInMod;
@@ -634,6 +667,148 @@ QString Game::modFolder(const QString& modName) const
 {
   std::scoped_lock lock(m_redirectsMutex);
   return m_redirects.target(modName);
+}
+
+QStringList Game::modRedirectSources(const QString& modName) const
+{
+  std::scoped_lock lock(m_redirectsMutex);
+  return m_redirects.sources(modName);
+}
+
+QStringList Game::modContentFolders(const QString& modName) const
+{
+  {
+    std::scoped_lock lock(m_conversionsMutex);
+    const auto it = m_modFolders.find(modName);
+    if (it != m_modFolders.end()) {
+      return it->contentFolders;
+    }
+  }
+  if (!m_organizer) {
+    return {};
+  }
+  const auto* mod = m_organizer->modList()->getMod(modName);
+  if (!mod || mod->isSeparator() || mod->isForeign() || mod->isBackup() ||
+      mod->isOverwrite()) {
+    return {};
+  }
+  const QStringList topDirs =
+      QDir(mod->absolutePath()).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+  return contentFolders(topDirs, conversionFolders());
+}
+
+QString Game::modGameFolderDisplay(const QString& modName) const
+{
+  const QString target = modFolder(modName);
+  if (!target.isEmpty()) {
+    return isFolderAvailable(target) ? target : tr("%1 (off)").arg(target);
+  }
+  ModFolderSummary summary;
+  {
+    std::scoped_lock lock(m_conversionsMutex);
+    const auto it = m_modFolders.find(modName);
+    if (it != m_modFolders.end()) {
+      summary = *it;
+    }
+  }
+  if (!summary.contentFolders.isEmpty()) {
+    return summary.contentFolders.join(", ");
+  }
+  if (summary.hasBlse) {
+    return QStringLiteral("BLSE");
+  }
+  return {};
+}
+
+QString Game::modGameFolderToolTip(const QString& modName) const
+{
+  FolderRedirect redir;
+  {
+    std::scoped_lock lock(m_redirectsMutex);
+    redir = m_redirects.entry(modName);
+  }
+  const QStringList packed = modContentFolders(modName);
+  if (!redir.target.isEmpty()) {
+    QString tip =
+        tr("Redirected to %1 for this profile.").arg(redir.target);
+    if (!isFolderAvailable(redir.target)) {
+      tip += "\n" + tr("'%1' is currently switched off, so these files are not loaded.")
+                        .arg(redir.target);
+    }
+    if (packed.size() > 1) {
+      if (redir.sources.isEmpty()) {
+        tip += "\n" + tr("Using all folders from mod: %1").arg(packed.join(", "));
+      } else {
+        QStringList included, skipped;
+        for (const QString& f : packed) {
+          if (redir.sources.contains(f, Qt::CaseInsensitive)) {
+            included.push_back(f);
+          } else {
+            skipped.push_back(f);
+          }
+        }
+        if (!included.isEmpty()) {
+          tip += "\n" + tr("Using: %1").arg(included.join(", "));
+        }
+        if (!skipped.isEmpty()) {
+          tip += "\n" + tr("Skipped: %1").arg(skipped.join(", "));
+        }
+      }
+    }
+    return tip;
+  }
+  if (!packed.isEmpty()) {
+    return tr("As packed: %1").arg(packed.join(", "));
+  }
+  std::scoped_lock lock(m_conversionsMutex);
+  const auto it = m_modFolders.find(modName);
+  if (it != m_modFolders.end() && it->hasBlse) {
+    return tr("BLSE mod (Bin/loader/blse/mods)");
+  }
+  return {};
+}
+
+QStringList Game::modEffectiveGameFolders(const QString& modName) const
+{
+  const QString target = modFolder(modName);
+  if (!target.isEmpty()) {
+    return {target};
+  }
+  ModFolderSummary summary;
+  {
+    std::scoped_lock lock(m_conversionsMutex);
+    const auto it = m_modFolders.find(modName);
+    if (it != m_modFolders.end()) {
+      summary = *it;
+    }
+  }
+  if (!summary.contentFolders.isEmpty()) {
+    return summary.contentFolders;
+  }
+  if (summary.hasBlse) {
+    return {QStringLiteral("BLSE")};
+  }
+  return {};
+}
+
+QStringList Game::allKnownGameFolders() const
+{
+  QStringList out = {"Vampire", "Unofficial_Patch"};
+  for (const QString& c : conversionFolders()) {
+    if (!out.contains(c, Qt::CaseInsensitive)) {
+      out.push_back(c);
+    }
+  }
+  {
+    std::scoped_lock lock(m_redirectsMutex);
+    for (const QString& target : m_redirects.all()) {
+      if (!target.isEmpty() && !out.contains(target, Qt::CaseInsensitive)) {
+        out.push_back(target);
+      }
+    }
+  }
+  out.push_back(QStringLiteral("BLSE"));
+  return out;
 }
 
 bool Game::isFolderAvailable(const QString& folder) const
@@ -726,11 +901,46 @@ void Game::setModFolder(const QStringList& modNames, const QString& folder)
     }
     for (const QString& modName : modNames) {
       if (m_redirects.target(modName) != clean) {
+        // Switching target resets any custom source-folder subset
         m_redirects.set(modName, clean);
         changed = true;
       }
     }
     if (changed) {
+      QString err;
+      if (!m_redirects.write(profilePath + "/" + FolderRedirectsFile, &err)) {
+        log::error("could not save folder redirects: {}", err);
+      }
+    }
+  }
+  if (changed) {
+    refreshAll();
+  }
+}
+
+void Game::setModFolderSources(const QString& modName, const QStringList& sources)
+{
+  if (!m_organizer || gameRunning() || modName.isEmpty()) {
+    return;
+  }
+  const QString profilePath = m_organizer->profilePath();
+  if (profilePath.isEmpty()) {
+    return;
+  }
+  bool changed = false;
+  {
+    std::scoped_lock lock(m_redirectsMutex);
+    if (m_redirectsProfile != profilePath) {
+      m_redirects        = FolderRedirects::read(profilePath + "/" + FolderRedirectsFile);
+      m_redirectsProfile = profilePath;
+    }
+    const FolderRedirect cur = m_redirects.entry(modName);
+    if (cur.target.isEmpty()) {
+      return;
+    }
+    if (cur.sources != sources) {
+      m_redirects.set(modName, cur.target, sources);
+      changed = true;
       QString err;
       if (!m_redirects.write(profilePath + "/" + FolderRedirectsFile, &err)) {
         log::error("could not save folder redirects: {}", err);
@@ -770,23 +980,29 @@ void Game::removeModFromRedirects(const QString& modName)
 
 ModRedirectPlan Game::redirectPlanFor(const QString& modName, const QString& modPath) const
 {
-  const QString target = modFolder(modName);
-  if (target.isEmpty()) {
+  FolderRedirect redir;
+  {
+    std::scoped_lock lock(m_redirectsMutex);
+    redir = m_redirects.entry(modName);
+  }
+  if (redir.target.isEmpty()) {
     return {};
   }
-  return planModRedirect(modPath, target, conversionFolders(), isFolderAvailable(target));
+  return planModRedirect(modPath, redir.target, conversionFolders(),
+                         isFolderAvailable(redir.target), redir.sources);
 }
 
 ModRedirectPlan Game::redirectPlanFor(const QString& modName, const QString& modPath,
                                       const FolderRedirects& redirects,
                                       const QStringList& available) const
 {
-  const QString target = redirects.target(modName);
-  if (target.isEmpty()) {
+  const FolderRedirect redir = redirects.entry(modName);
+  if (redir.target.isEmpty()) {
     return {};
   }
-  return planModRedirect(modPath, target, conversionFolders(),
-                         available.contains(target, Qt::CaseInsensitive));
+  return planModRedirect(modPath, redir.target, conversionFolders(),
+                         available.contains(redir.target, Qt::CaseInsensitive),
+                         redir.sources);
 }
 
 QStringList Game::playerFolders() const
@@ -1471,11 +1687,18 @@ VersionInfo Installer::version() const
 
 QList<PluginSetting> Installer::settings() const
 {
-  return {PluginSetting(
-      "confirm_game_folders",
-      tr("Ask before installing a download that already has the game's folders (Vampire, "
-         "Unofficial_Patch, Bin, ...). The window has a button for the manual installer."),
-      QVariant(false))};
+  return {
+      PluginSetting(
+          "confirm_game_folders",
+          tr("Ask before installing a download that already has the game's folders "
+             "(Vampire, Unofficial_Patch, Bin, ...). The window has a button for the "
+             "manual installer."),
+          QVariant(false)),
+      PluginSetting(
+          "ask_for_name",
+          tr("Ask for the mod name on every install, with a list of suggested names "
+             "(Nexus mod name, file name, archive name) and a Manual button."),
+          QVariant(false))};
 }
 
 QStringList Installer::conversionFolders() const
@@ -1505,6 +1728,68 @@ IPluginInstaller::EInstallResult Installer::install(GuessedValue<QString>& modNa
 
   const QStringList conversions = conversionFolders();
   const Layout layout           = recognize(nodeOf(tree, 6), conversions);
+
+  if (layout.shape != Shape::Unknown &&
+      m_organizer->pluginSetting(name(), "ask_for_name").toBool()) {
+    QDialog dlg(parentWidget());
+    dlg.setWindowTitle(tr("Install Mod"));
+    dlg.setWindowFlags(dlg.windowFlags() & ~Qt::WindowContextHelpButtonHint);
+    auto* v = new QVBoxLayout(&dlg);
+    v->addWidget(new QLabel(tr("Mod name:"), &dlg));
+    auto* combo = new QComboBox(&dlg);
+    combo->setEditable(true);
+    combo->setMinimumWidth(420);
+    QStringList items;
+    const QString cur = QString(modName);
+    for (const QString& variant : modName.variants()) {
+      if (!variant.isEmpty() && !items.contains(variant)) {
+        items.push_back(variant);
+      }
+    }
+    if (!cur.isEmpty() && !items.contains(cur)) {
+      items.prepend(cur);
+    }
+    combo->addItems(items);
+    if (const int idx = combo->findText(cur); idx >= 0) {
+      combo->setCurrentIndex(idx);
+    } else {
+      combo->setEditText(cur);
+    }
+    if (combo->completer()) {
+      combo->completer()->setCaseSensitivity(Qt::CaseSensitive);
+    }
+    if (combo->lineEdit()) {
+      combo->lineEdit()->selectAll();
+    }
+    v->addWidget(combo);
+
+    auto* buttons =
+        new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    auto* manualBtn = buttons->addButton(tr("Manual..."), QDialogButtonBox::ActionRole);
+    bool manual     = false;
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    QObject::connect(manualBtn, &QPushButton::clicked, &dlg, [&] {
+      manual = true;
+      dlg.reject();
+    });
+    v->addWidget(buttons);
+
+    if (dlg.exec() == QDialog::Accepted) {
+      const QString chosen = combo->currentText().trimmed();
+      if (!chosen.isEmpty()) {
+        modName.update(chosen, GUESS_USER);
+      }
+    } else if (manual) {
+      const QString chosen = combo->currentText().trimmed();
+      if (!chosen.isEmpty()) {
+        modName.update(chosen, GUESS_USER);
+      }
+      return RESULT_MANUALREQUESTED;
+    } else {
+      return RESULT_CANCELED;
+    }
+  }
 
   std::shared_ptr<IFileTree> from = tree;
   if (!layout.root.isEmpty()) {

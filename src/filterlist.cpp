@@ -5,6 +5,7 @@
 #include "plugincontainer.h"
 #include "settings.h"
 #include "ui_mainwindow.h"
+#include "vtmb/vtmbgame.h"
 #include <utility.h>
 
 using namespace MOBase;
@@ -19,6 +20,7 @@ class FilterList::CriteriaItem : public QTreeWidgetItem
 
 public:
   static constexpr int StateRole = Qt::UserRole + 2;
+  static constexpr int TextRole  = Qt::UserRole + 3;
 
   enum States
   {
@@ -31,12 +33,14 @@ public:
     LastState = Inverted
   };
 
-  CriteriaItem(FilterList* list, QString name, CriteriaType type, int id)
+  CriteriaItem(FilterList* list, QString name, CriteriaType type, int id,
+               const QString& text = {})
       : QTreeWidgetItem({"", name}), m_list(list), m_state(Inactive)
   {
     setData(0, Qt::ToolTipRole, name);
     setData(0, TypeRole, type);
     setData(0, IDRole, id);
+    setData(0, TextRole, text);
     setData(0, Qt::DecorationRole, QIcon(":/MO/gui/unchecked-checkbox"));
   }
 
@@ -46,6 +50,8 @@ public:
   }
 
   int id() const { return data(0, IDRole).toInt(); }
+
+  QString text() const { return data(0, TextRole).toString(); }
 
   States state() const { return m_state; }
 
@@ -250,15 +256,31 @@ void FilterList::saveState(Settings& s) const
 }
 
 QTreeWidgetItem* FilterList::addCriteriaItem(QTreeWidgetItem* root, const QString& name,
-                                             int categoryID, CriteriaType type)
+                                             int categoryID, CriteriaType type,
+                                             const QString& text)
 {
-  auto* item = new CriteriaItem(this, name, type, categoryID);
+  auto* item = new CriteriaItem(this, name, type, categoryID, text);
 
   // For now list all categories flatly without nestling them as there is
   // no way to espand nodes in the filter view since clicking changes state.
   ui->filters->addTopLevelItem(item);
 
   return item;
+}
+
+void FilterList::addGameFolderCriteria()
+{
+  const auto* game = dynamic_cast<const vtmb::Game*>(m_core.managedGame());
+  if (!game) {
+    return;
+  }
+  addCriteriaItem(nullptr, QString("<%1>").arg(tr("Redirected game folder")), 0,
+                  ModListSortProxy::TypeGameFolder);
+  for (const QString& folder : game->allKnownGameFolders()) {
+    addCriteriaItem(nullptr,
+                    QString("<%1>").arg(tr("Game folder: %1").arg(folder)), 1,
+                    ModListSortProxy::TypeGameFolder, folder);
+  }
 }
 
 void FilterList::addContentCriteria()
@@ -318,6 +340,7 @@ void FilterList::refresh()
   addSpecialCriteria(F::HasNexusID);
   addSpecialCriteria(F::HasGameData);
 
+  addGameFolderCriteria();
   addContentCriteria();
 
   std::set<int> categoriesUsed;
@@ -340,6 +363,12 @@ void FilterList::refresh()
 
   addCategoryCriteria(nullptr, categoriesUsed, 0);
   setSelection(oldSelection);
+
+  // an active filter is gone, such as the one for the folder of a removed mod: the mod
+  // list must not go on with a filter nobody can see or switch off
+  if (selectedCriteria() != oldSelection) {
+    checkCriteria();
+  }
 }
 
 void FilterList::setSelection(const std::vector<Criteria>& criteria)
@@ -353,7 +382,8 @@ void FilterList::setSelection(const std::vector<Criteria>& criteria)
     bool found = false;
 
     for (auto&& c : criteria) {
-      if (item->type() == c.type && item->id() == c.id) {
+      if (item->type() == c.type && item->id() == c.id &&
+          item->text().compare(c.text, Qt::CaseInsensitive) == 0) {
         item->setState(c.inverse ? CriteriaItem::Inverted : CriteriaItem::Active);
         found = true;
         break;
@@ -411,7 +441,7 @@ std::vector<ModListSortProxy::Criteria> FilterList::selectedCriteria() const
 
     if (ci->state() != CriteriaItem::Inactive) {
       criteria.push_back(
-          {ci->type(), ci->id(), (ci->state() == CriteriaItem::Inverted)});
+          {ci->type(), ci->id(), (ci->state() == CriteriaItem::Inverted), ci->text()});
     }
   }
 

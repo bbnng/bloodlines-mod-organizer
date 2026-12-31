@@ -180,7 +180,9 @@ DirectoryRefresher::toOriginRedirect(const vtmb::ModRedirectPlan& plan)
   if (!plan.redirected) {
     return r;
   }
-  for (const QString& f : plan.contentFolders) {
+  const QStringList& toSkip =
+      plan.allContentFolders.isEmpty() ? plan.contentFolders : plan.allContentFolders;
+  for (const QString& f : toSkip) {
     r.skipTopDirsLc.push_back(f.toLower().toStdWString());
   }
   if (plan.targetAvailable) {

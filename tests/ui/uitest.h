@@ -20,6 +20,7 @@ public:
 private:
   void run();
   void ownSaves();  // run.ps1 -Saves
+  void installers();  // run.ps1 -Exe
   void check(bool ok, const QString& what);
   void say(const QString& line);
   void wait(int ms);

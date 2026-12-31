@@ -29,6 +29,7 @@
 #include "spawn.h"
 #include "syncoverwritedialog.h"
 #include "virtualfiletree.h"
+#include "vtmb/vtmbexeinstaller.h"
 #include "vtmb/vtmbfiles.h"
 #include "vtmb/vtmbgame.h"
 #include <ipluginmodpage.h>
@@ -470,10 +471,10 @@ void OrganizerCore::createDefaultProfile()
 
 void OrganizerCore::createOverwriteDirectories()
 {
-  QString overwritePath = settings().paths().overwrite();
+  QString overwriteDir = overwritePath();
   for (auto modDirectory : managedGame()->getModMappings().keys()) {
     if (!modDirectory.isEmpty()) {
-      QDir(overwritePath).mkdir(modDirectory);
+      QDir(overwriteDir).mkdir(modDirectory);
     }
   }
 }
@@ -675,6 +676,11 @@ QString OrganizerCore::downloadsPath() const
 
 QString OrganizerCore::overwritePath() const
 {
+  if (m_CurrentProfile != nullptr && m_CurrentProfile->localOverwriteEnabled()) {
+    const QString path = m_CurrentProfile->overwritePath();
+    QDir().mkpath(path);
+    return QDir::fromNativeSeparators(path);
+  }
   return QDir::fromNativeSeparators(m_Settings.paths().overwrite());
 }
 
@@ -904,6 +910,18 @@ ModInfo::Ptr OrganizerCore::installDownload(int index, int priority)
       }
     }
 
+    if (QFileInfo(fileName).suffix().compare("exe", Qt::CaseInsensitive) == 0) {
+      const auto installed =
+          installArchive(fileName, priority, false, currentMod, modName);
+      // the list may have changed in the meantime
+      const int now = m_DownloadManager.indexByName(QFileInfo(fileName).fileName());
+      if (installed != nullptr && now != -1 &&
+          settings().interface().hideDownloadsAfterInstallation()) {
+        m_DownloadManager.removeDownload(now, false);
+      }
+      return installed;
+    }
+
     const auto [modIndex, modInfo] =
         doInstall(fileName, modName, currentMod, priority, false);
 
@@ -927,6 +945,31 @@ ModInfo::Ptr OrganizerCore::installArchive(const QString& archivePath, int prior
                                            bool reinstallation, ModInfo::Ptr currentMod,
                                            const QString& initModName)
 {
+  if (QFileInfo(archivePath).suffix().compare("exe", Qt::CaseInsensitive) == 0 &&
+      dynamic_cast<const vtmb::Game*>(managedGame()) != nullptr) {
+    const QString installed = vtmb::runExeInstaller(
+        *this, archivePath, reinstallation ? -1 : priority,
+        m_UserInterface ? m_UserInterface->mainWindow() : nullptr, initModName);
+    ModInfo::Ptr modInfo;
+    if (!installed.isEmpty()) {
+      const unsigned int idx = ModInfo::getIndex(installed);
+      if (idx != UINT_MAX) {
+        modInfo = ModInfo::getByIndex(idx);
+      }
+    }
+    if (modInfo != nullptr) {
+      auto dlIdx = m_DownloadManager.indexByName(QFileInfo(archivePath).fileName());
+      if (dlIdx != -1) {
+        int modId  = m_DownloadManager.getModID(dlIdx);
+        int fileId = m_DownloadManager.getFileInfo(dlIdx)->fileID;
+        modInfo->addInstalledFile(modId, fileId);
+      }
+      m_DownloadManager.markInstalled(archivePath);
+      emit modInstalled(modInfo->name());
+    }
+    return modInfo;
+  }
+
   GuessedValue<QString> modName;
   if (!initModName.isEmpty()) {
     modName.update(initModName, GUESS_USER);
@@ -1083,7 +1126,7 @@ bool OrganizerCore::previewFileWithAlternatives(QWidget* parent, QString fileNam
     const QString modsDir =
         QDir::cleanPath(QDir::fromNativeSeparators(settings().paths().mods()));
     const QString overwriteDir =
-        QDir::cleanPath(QDir::fromNativeSeparators(settings().paths().overwrite()));
+        QDir::cleanPath(QDir::fromNativeSeparators(overwritePath()));
     if (fileName.startsWith(modsDir + "/", Qt::CaseInsensitive)) {
       const QString afterMods = fileName.mid(modsDir.size() + 1);
       const int slash         = afterMods.indexOf('/');
@@ -2162,7 +2205,9 @@ std::vector<Mapping> OrganizerCore::fileMapping(const QString& profileName,
     }
   }
 
-  QDir overwriteDir(m_Settings.paths().overwrite());
+  const QString profileOverwritePath = profile.overwritePath();
+  QDir().mkpath(profileOverwritePath);
+  QDir overwriteDir(profileOverwritePath);
   if (customOverwriteRedirected) {
     for (auto dataMap : dataMaps.asKeyValueRange()) {
       auto overwriteSubpath = overwriteDir.absoluteFilePath(dataMap.first);
@@ -2210,9 +2255,12 @@ std::vector<Mapping> OrganizerCore::fileMapping(const QString& profileName,
                               {f.absoluteFilePath(),
                                targetBase.absoluteFilePath(f.fileName()), false, false});
               }
+              const QStringList& toSkip = plan.allContentFolders.isEmpty()
+                                              ? plan.contentFolders
+                                              : plan.allContentFolders;
               for (const QFileInfo& sub : mapDir.entryInfoList(
                        QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot, QDir::Name)) {
-                if (plan.contentFolders.contains(sub.fileName(), Qt::CaseInsensitive)) {
+                if (toSkip.contains(sub.fileName(), Qt::CaseInsensitive)) {
                   continue;
                 }
                 result.insert(result.end(),

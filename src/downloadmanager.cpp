@@ -401,6 +401,8 @@ void DownloadManager::refreshList()
     for (const auto& extension : supportedExtensions) {
       nameFilters.push_back(L"." + extension.toLower().toStdWString());
     }
+    // the Unofficial Patch and others come as an installer (vtmb::runExeInstaller)
+    nameFilters.push_back(L".exe");
 
     nameFilters.push_back(QString(UNFINISHED).toLower().toStdWString());
 

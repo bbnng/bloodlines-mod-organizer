@@ -86,9 +86,16 @@ public:
   // Per-profile game folder redirects (e.g. a mod packed for Unofficial_Patch used in Comp_Mod).
   bool canRedirectMod(const QString& modName) const;
   QString modFolder(const QString& modName) const;  // empty: as packed
+  QStringList modRedirectSources(const QString& modName) const;  // empty: all content folders
+  QStringList modContentFolders(const QString& modName) const;   // cached packed content folders
+  QString modGameFolderDisplay(const QString& modName) const;
+  QString modGameFolderToolTip(const QString& modName) const;
+  QStringList modEffectiveGameFolders(const QString& modName) const;
+  QStringList allKnownGameFolders() const;
   bool isFolderAvailable(const QString& folder) const;
   QStringList foldersAvailableIn(const QStringList& activeModPaths) const;
   void setModFolder(const QStringList& modNames, const QString& folder);
+  void setModFolderSources(const QString& modName, const QStringList& sources);
   void reloadRedirects();
   bool isGameRunning() const { return gameRunning(); }
   ModRedirectPlan redirectPlanFor(const QString& modName, const QString& modPath) const;
@@ -154,10 +161,17 @@ private:
   mutable std::mutex m_problemsMutex;
   std::vector<unsigned int> m_problems;
 
+  struct ModFolderSummary
+  {
+    QStringList contentFolders;
+    bool hasBlse = false;
+  };
+
   // the same: mods are looked through on other threads
   mutable std::mutex m_conversionsMutex;
   std::vector<Conversion> m_conversions;
   QStringList m_conversionFolders;
+  QMap<QString, ModFolderSummary> m_modFolders;
   bool m_patch       = false;  // anywhere
   bool m_patchInMod  = false;
   bool m_loaderInMod = false;

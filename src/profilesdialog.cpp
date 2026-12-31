@@ -241,7 +241,7 @@ void ProfilesDialog::on_removeProfileButton_clicked()
 
   QMessageBox confirmBox(QMessageBox::Question, tr("Confirm"),
                          tr("Are you sure you want to remove this profile (including "
-                            "profile-specific save games, if any)?"),
+                            "profile-specific save games and Overwrite files, if any)?"),
                          QMessageBox::Yes | QMessageBox::No, this);
 
   if (confirmBox.exec() == QMessageBox::Yes) {
@@ -370,6 +370,10 @@ void ProfilesDialog::on_profilesList_currentItemChanged(QListWidgetItem* current
       ui->localIniFilesBox->blockSignals(true);
       ui->localIniFilesBox->setChecked(currentProfile->localSettingsEnabled());
       ui->localIniFilesBox->blockSignals(false);
+
+      ui->localOverwriteBox->blockSignals(true);
+      ui->localOverwriteBox->setChecked(currentProfile->localOverwriteEnabled());
+      ui->localOverwriteBox->blockSignals(false);
     } catch (const std::exception& E) {
       reportError(
           tr("failed to determine if invalidation is active: %1").arg(E.what()));
@@ -420,5 +424,18 @@ void ProfilesDialog::on_localIniFilesBox_stateChanged(int state)
   if (!currentProfile->enableLocalSettings(state == Qt::Checked)) {
     // revert checkbox-state
     ui->localIniFilesBox->setChecked(state != Qt::Checked);
+  }
+}
+
+void ProfilesDialog::on_localOverwriteBox_stateChanged(int state)
+{
+  Profile::Ptr currentProfile =
+      ui->profilesList->currentItem()->data(Qt::UserRole).value<Profile::Ptr>();
+
+  if (!currentProfile->enableLocalOverwrite(state == Qt::Checked)) {
+    // revert checkbox-state
+    ui->localOverwriteBox->blockSignals(true);
+    ui->localOverwriteBox->setChecked(state != Qt::Checked);
+    ui->localOverwriteBox->blockSignals(false);
   }
 }

@@ -3,7 +3,8 @@
 #include "organizercore.h"
 
 ModListDropInfo::ModListDropInfo(const QMimeData* mimeData, OrganizerCore& core)
-    : m_rows{}, m_download{-1}, m_localUrls{}, m_url{}
+    : m_rows{}, m_download{-1}, m_localUrls{}, m_url{},
+      m_overwritePath{core.overwritePath()}
 {
   // this only check if the drop is valid, not if the content of the drop
   // matches the target, a drop is valid if either
@@ -28,7 +29,8 @@ ModListDropInfo::ModListDropInfo(const QMimeData* mimeData, OrganizerCore& core)
           QFileInfo info(url.toLocalFile());
           if (info.isDir()) {
             m_url = url;
-          } else if (core.installationManager()->getSupportedExtensions().contains(
+          } else if (info.suffix().compare("exe", Qt::CaseInsensitive) == 0 ||
+                     core.installationManager()->getSupportedExtensions().contains(
                          info.suffix(), Qt::CaseInsensitive)) {
             m_url = url;
           }
@@ -71,7 +73,8 @@ ModListDropInfo::relativeUrl(const QUrl& url) const
   }
 
   QDir allModsDir(Settings::instance().paths().mods());
-  QDir overwriteDir(Settings::instance().paths().overwrite());
+  QDir overwriteDir(m_overwritePath.isEmpty() ? Settings::instance().paths().overwrite()
+                                              : m_overwritePath);
 
   QFileInfo sourceInfo(url.toLocalFile());
   QString sourceFile = sourceInfo.canonicalFilePath();

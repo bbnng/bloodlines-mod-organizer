@@ -13,7 +13,10 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFileInfo>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMessageBox>
@@ -126,6 +129,13 @@ void UiTest::run()
       slowest = std::max(slowest, t.elapsed());
     }
     if (n) check(bad == 0, QString("%1 starts, %2 did not arrive, the slowest took %3 ms").arg(n).arg(bad).arg(slowest)); else wait(1500);
+    say(QString("%1 checks, %2 failed").arg(m_checks).arg(m_failed)); m_out.close(); g_quitWanted = true; m_window->close();
+    QTimer::singleShot(8000, qApp, [] { TerminateProcess(GetCurrentProcess(), 6); });
+    return;
+  }
+
+  if (qEnvironmentVariableIsSet("BMO_TEST_EXE")) {
+    installers();
     say(QString("%1 checks, %2 failed").arg(m_checks).arg(m_failed)); m_out.close(); g_quitWanted = true; m_window->close();
     QTimer::singleShot(8000, qApp, [] { TerminateProcess(GetCurrentProcess(), 6); });
     return;
@@ -566,9 +576,234 @@ void UiTest::run()
     check(modDisplay("Loose Files") == QString::fromUtf8("Loose Files \xE2\x86\x92 TQM"),
           "re-enabling the conversion restores the redirect");
 
+    // ---- Game Folder column, search box, multi-folder source selection, profile-specific Overwrite, per-profile executable
+    if (auto* modTree = m_window->findChild<QTreeView*>("modList")) {
+      int gfCol = -1;
+      for (int c = 0; c < modTree->model()->columnCount(); ++c) {
+        if (modTree->model()->headerData(c, Qt::Horizontal).toString() == "Game Folder") { gfCol = c; break; }
+      }
+      check(gfCol >= 0, "mod list has a Game Folder column");
+      if (gfCol >= 0) {
+        QString gfVal;
+        for (int r = 0; r < modTree->model()->rowCount(); ++r) {
+          if (modTree->model()->index(r, 0).data().toString().startsWith("Loose Files")) {
+            gfVal = modTree->model()->index(r, gfCol).data().toString();
+            break;
+          }
+        }
+        check(gfVal == "TQM", "Game Folder column shows redirected target TQM: " + gfVal);
+      }
+
+      // Search box picks up game folder
+      if (auto* filterBox = m_window->findChild<QLineEdit*>("modFilterEdit")) {
+        filterBox->setText("TQM");
+        wait(200);
+        bool sawLoose = false;
+        for (int r = 0; r < modTree->model()->rowCount(); ++r) {
+          if (modTree->model()->index(r, 0).data().toString().startsWith("Loose Files")) sawLoose = true;
+        }
+        check(sawLoose, "search box matches mods by redirected Game Folder");
+        if (gfCol >= 0) {
+          filterBox->clear(); modTree->setColumnHidden(gfCol, true); filterBox->setText("TQM"); wait(200);
+          // the name shows where a redirected mod goes, so that one is still found
+          bool redirected = false, packed = false;
+          for (int r = 0; r < modTree->model()->rowCount(); ++r) { const QString n = modTree->model()->index(r, 0).data().toString(); redirected |= n.startsWith("Loose Files"); packed |= n == "Test Quest"; }
+          check(redirected && !packed, "with the column hidden the search box only looks at what the name shows: " + [&] { QStringList l; for (int r = 0; r < modTree->model()->rowCount(); ++r) l << modTree->model()->index(r, 0).data().toString(); return l.join(", "); }());
+          modTree->setColumnHidden(gfCol, false);
+        }
+        filterBox->clear();
+        wait(200);
+      }
+
+      // a filter for a game folder that goes away must not keep hiding every mod
+      if (auto* filters = m_window->findChild<QTreeWidget*>("filters")) {
+        const QString dir = mods + "/Short Visit";
+        QDir().mkpath(dir + "/VAN"); { QFile f(dir + "/VAN/gameinfo.txt"); (void)f.open(QIODevice::WriteOnly); f.write("\"GameInfo\" { Game \"Short Visit\" }"); }
+        const auto entry = [&]() -> QTreeWidgetItem* { for (int i = 0; i < filters->topLevelItemCount(); ++i) if (filters->topLevelItem(i)->text(1).contains("VAN")) return filters->topLevelItem(i); return nullptr; };
+        m_o->refresh(true); until([&] { return entry() != nullptr; }, 5000);
+        check(entry() != nullptr, "a new game folder is offered as a filter");
+        const int all = modTree->model()->rowCount();
+        if (auto* e = entry()) { filters->setCurrentItem(e); e->setSelected(true); QKeyEvent k(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier); QApplication::sendEvent(filters, &k); wait(200); }
+        const int few = modTree->model()->rowCount();
+        QDir(dir).removeRecursively(); m_o->refresh(true); until([&] { return entry() == nullptr; }, 5000); wait(500);
+        check(few < all && entry() == nullptr && modTree->model()->rowCount() >= all - 1, QString("all mods are back when the folder of a filter is gone: %1, %2, %3").arg(all).arg(few).arg(modTree->model()->rowCount()));
+      }
+
+      // Multi-folder mod: Unofficial_Patch + TQM, redirect to Vampire using only Unofficial_Patch
+      {
+        const QString multiDir = mods + "/Multi Folder";
+        QDir().mkpath(multiDir + "/Unofficial_Patch/materials/test");
+        QDir().mkpath(multiDir + "/TQM/materials/test");
+        { QFile f(multiDir + "/Unofficial_Patch/materials/test/multi_only.vmt"); (void)f.open(QIODevice::WriteOnly); f.write("from_up"); }
+        { QFile f(multiDir + "/TQM/materials/test/multi_only.vmt"); (void)f.open(QIODevice::WriteOnly); f.write("from_tqm"); }
+        m_o->refresh(true);
+        until([&] { return list->allMods().contains("Multi Folder"); }, 4000);
+        wait(500);
+        list->setActive("Multi Folder", true);
+        until([&] { return !m_o->resolvePath("Unofficial_Patch/materials/test/multi_only.vmt").isEmpty(); }, 5000);
+        wait(300);
+
+        openFolderMenu("Multi Folder", [&](QMenu* sub) {
+          if (sub) for (QAction* a : sub->actions()) if (a->text() == "Vampire") a->trigger();
+        });
+        until([&] { return modDisplay("Multi Folder") == QString::fromUtf8("Multi Folder \xE2\x86\x92 Vampire"); }, 5000);
+        wait(400);
+
+        bool sawSrcMenu = false;
+        openFolderMenu("Multi Folder", [&](QMenu* sub) {
+          if (!sub) return;
+          for (QAction* a : sub->actions()) {
+            if (a->menu() && a->text() == "Folders from mod") {
+              sawSrcMenu = true;
+              for (QAction* sa : a->menu()->actions()) {
+                if (sa->text() == "TQM") sa->trigger();
+              }
+            }
+          }
+        });
+        check(sawSrcMenu, "multi-folder redirected mod offers 'Folders from mod' menu");
+        until([&] { return QDir::fromNativeSeparators(m_o->resolvePath("Vampire/materials/test/multi_only.vmt")).contains("/Unofficial_Patch/", Qt::CaseInsensitive); }, 5000);
+        check(QDir::fromNativeSeparators(m_o->resolvePath("Vampire/materials/test/multi_only.vmt"))
+                  .endsWith("/Multi Folder/Unofficial_Patch/materials/test/multi_only.vmt", Qt::CaseInsensitive),
+              "multi-folder redirect uses only selected source folder: " + m_o->resolvePath("Vampire/materials/test/multi_only.vmt"));
+        check(m_o->resolvePath("TQM/materials/test/multi_only.vmt").isEmpty(),
+              "unselected source folder is not leaked to its original top folder");
+        list->setActive("Multi Folder", false);
+        wait(300);
+        QDir(multiDir).removeRecursively();
+        m_o->refresh(true);
+        wait(500);
+      }
+    }
+
+    // Per-profile Overwrite: toggle via Overwrite context menu, verify isolation across profiles
+    {
+      const QString sharedOver = QDir::cleanPath(m_o->overwritePath());
+      if (auto* modTree = m_window->findChild<QTreeView*>("modList")) {
+        int overRow = -1;
+        for (int r = 0; r < modTree->model()->rowCount(); ++r) {
+          if (modTree->model()->index(r, 0).data().toString() == "Overwrite") { overRow = r; break; }
+        }
+        if (overRow >= 0) {
+          const QModelIndex idx = modTree->model()->index(overRow, 0);
+          modTree->selectionModel()->select(idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+          QTimer::singleShot(150, this, [&] {
+            if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+              for (QAction* a : menu->actions()) {
+                if (a->text() == "Use profile-specific Overwrite") { a->trigger(); break; }
+              }
+              menu->close();
+            }
+          });
+          QMetaObject::invokeMethod(modTree, "customContextMenuRequested", Q_ARG(QPoint, modTree->visualRect(idx).center()));
+          wait(600);
+        }
+      }
+      const QString profOver = QDir::cleanPath(m_o->overwritePath());
+      check(profOver.compare(QDir::cleanPath(secondProfileDir + "/overwrite"), Qt::CaseInsensitive) == 0,
+            "profile-specific Overwrite uses profile folder: " + profOver);
+      {
+        QDir().mkpath(profOver + "/Vampire");
+        QFile f(profOver + "/Vampire/only_in_profile2.ini");
+        (void)f.open(QIODevice::WriteOnly);
+        f.write("profile2");
+      }
+      m_o->refresh(true);
+      wait(300);
+      check(!m_o->resolvePath("Vampire/only_in_profile2.ini").isEmpty(),
+            "profile 2 sees files in its own Overwrite");
+
+      // Remember selected executable per profile
+      if (auto* exes = m_window->findChild<QComboBox*>("executablesListBox")) {
+        const int tqmIdx = exes->findText("Test Quest Mod");
+        if (tqmIdx > 0) exes->setCurrentIndex(tqmIdx);
+        wait(200);
+        check(exes->currentText() == "Test Quest Mod", "selected Test Quest Mod in second profile");
+      }
+
+      profileBox->setCurrentText(defaultProfileName);
+      until([&] { return m_o->profile()->name() == defaultProfileName; }, 5000);
+      wait(300);
+      check(QDir::cleanPath(m_o->overwritePath()).compare(sharedOver, Qt::CaseInsensitive) == 0,
+            "switching back to Default restores shared Overwrite");
+      check(m_o->resolvePath("Vampire/only_in_profile2.ini").isEmpty(),
+            "Default profile does NOT see profile 2's Overwrite files");
+
+      profileBox->setCurrentText(secondProfileName);
+      until([&] { return m_o->profile()->name() == secondProfileName; }, 5000);
+      wait(300);
+      if (auto* exes = m_window->findChild<QComboBox*>("executablesListBox")) {
+        check(exes->currentText() == "Test Quest Mod",
+              "switching back to profile 2 automatically restores its selected executable: " + exes->currentText());
+      }
+    }
+
+    // Rename dialog offers dropdown with Nexus mod name and file name variants
+    {
+      const QString dupZip = m_results + "/SkinA_Optional-123-1-0.zip";
+      QFile::remove(dupZip);
+      QFile::copy(m_zips + "/skin_a.zip", dupZip);
+      {
+        QFile meta(dupZip + ".meta");
+        (void)meta.open(QIODevice::WriteOnly);
+        meta.write("[General]\r\nmodName=Skin A\r\nname=Skin A - Optional Dark\r\n");
+      }
+      QStringList dropdownItems;
+      QTimer driver;
+      driver.setInterval(120);
+      bool clickedRename = false;
+      connect(&driver, &QTimer::timeout, this, [&] {
+        if (auto* w = QApplication::activeModalWidget()) {
+          if (!clickedRename) {
+            for (auto* b : w->findChildren<QAbstractButton*>()) {
+              if (b->text() == "Rename") { clickedRename = true; b->click(); return; }
+            }
+          } else if (auto* combo = w->findChild<QComboBox*>()) {
+            for (int i = 0; i < combo->count(); ++i) dropdownItems << combo->itemText(i);
+            combo->setCurrentText("Skin A - Optional Dark");
+            for (auto* b : w->findChildren<QAbstractButton*>()) {
+              if (b->text().contains("OK")) { b->click(); return; }
+            }
+          }
+        }
+      });
+      driver.start();
+      m_o->installMod(dupZip);
+      driver.stop();
+      wait(400);
+      check(dropdownItems.contains("Skin A") && dropdownItems.contains("Skin A - Optional Dark"),
+            "Rename dropdown lists Nexus mod name and file name: " + dropdownItems.join(" | "));
+      check(list->allMods().contains("Skin A - Optional Dark"),
+            "Rename dropdown installs under chosen variant name");
+      QDir(mods + "/Skin A - Optional Dark").removeRecursively();
+      QFile::remove(dupZip);
+      QFile::remove(dupZip + ".meta");
+      m_o->refresh(true);
+      wait(300);
+    }
+
     // return to Default profile and clean up the test profile
     profileBox->setCurrentText(defaultProfileName);
     until([&] { return m_o->profile()->name() == defaultProfileName; }, 5000);
+
+    // rename a profile and change it in the same window: the change goes to the renamed one
+    {
+      QTimer driver; driver.setInterval(150); int step = 0;
+      connect(&driver, &QTimer::timeout, this, [&] {
+        auto* w = QApplication::activeModalWidget(); if (!w || !w->isVisible()) return;
+        auto* names = w->findChild<QListWidget*>("profilesList"); auto* own = w->findChild<QCheckBox*>("localOverwriteBox");
+        if (step == 0 && names) { const auto l = names->findItems(secondProfileName, Qt::MatchExactly); if (l.isEmpty()) { step = 4; return; } names->setCurrentItem(l.front()); step = 1; if (auto* b = w->findChild<QAbstractButton*>("renameButton")) QTimer::singleShot(0, b, &QAbstractButton::click); }
+        else if (step == 1 && !names) { if (auto* e = w->findChild<QLineEdit*>()) { step = 2; e->setText("Renamed"); if (auto* d = qobject_cast<QDialog*>(w)) QTimer::singleShot(0, d, &QDialog::accept); } }
+        else if (step == 2 && own) { if (own->isChecked()) QTimer::singleShot(0, own, &QAbstractButton::click); else step = 3; }
+        else if (step == 2) { for (auto* b : w->findChildren<QAbstractButton*>()) if (QString(b->text()).remove('&') == "No") { QTimer::singleShot(0, b, &QAbstractButton::click); break; } }
+        else if (step == 3 && own) { step = 4; QTimer::singleShot(0, own, &QAbstractButton::click); }
+        else if (step == 4) { if (auto* d = qobject_cast<QDialog*>(w)) d->reject(); }
+      });
+      driver.start(); if (auto* a = m_window->findChild<QAction*>("actionAdd_Profile")) a->trigger(); driver.stop(); wait(500);
+      check(!exists(secondProfileDir) && text(profilesRoot + "/Renamed/settings.ini").contains("LocalOverwrite=true"), "a renamed profile keeps its settings, and nothing of the old name comes back");
+      say("        " + QDir(profilesRoot).entryList(QDir::Dirs | QDir::NoDotAndDotDot).join(", "));
+      QDir(profilesRoot + "/Renamed").removeRecursively();
+    }
     list->setActive("Test Quest", false); wait(400);
     const int secondIdx = profileBox->findText(secondProfileName);
     if (secondIdx >= 0) profileBox->removeItem(secondIdx);
@@ -686,4 +921,90 @@ void UiTest::ownSaves()
   inProfiles([&](QWidget* d) { box(d)->setChecked(true); });
   check(names(own) == "gone.sav hidden.sav quick.sav quick.tga", "with an empty folder it asks, and copies the normal saves: " + names(own));
   check(contents(normal) == before, "the normal saves are untouched after all this");
+}
+
+// .exe installers: tests/ui/game/installer.cpp stands in for the Unofficial Patch's
+void UiTest::installers()
+{
+  const QString base = qEnvironmentVariable("BMO_TEST_EXE") + "/VTMBup121.rc1 80 2 2026-01-02T03-04Z AbCd1234", mods = m_o->modsPath(), staging = QFileInfo(mods).absolutePath() + "/.installer_staging";
+  auto put = [](const QString& f, const QByteArray& t) { QFile o(f); (void)o.open(QIODevice::WriteOnly); o.write(t); };
+  auto files = [](const QString& dir) { QStringList l; for (QDirIterator it(dir, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories); it.hasNext();) l << QDir(dir).relativeFilePath(it.next()); l.sort(); return l; };
+  const auto gameFiles = [&] { QString s; for (auto& f : files(m_game)) s += f + "=" + text(m_game + "/" + f).left(60) + "|" + QFileInfo(m_game + "/" + f).lastModified().toString(Qt::ISODateWithMs) + "\n"; return s; };
+  const QString before = gameFiles();
+
+  // answers every window of one install; what they said ends up in "said"
+  QStringList said, ticked, unticked; bool busySeen = false, replace = false;
+  auto press = [](QWidget* w, const QString& text) { for (auto* b : w->findChildren<QAbstractButton*>()) if (b->isVisible() && QString(b->text()).remove('&').simplified() == text) { QTimer::singleShot(0, b, &QAbstractButton::click); return true; } return false; };
+  auto* clicker = new QTimer(this); clicker->setInterval(200);
+  connect(clicker, &QTimer::timeout, this, [&] {
+    auto* w = QApplication::activeModalWidget(); if (!w || !w->isVisible()) return;
+    QString all; for (auto* l : w->findChildren<QLabel*>()) all += l->text() + " ";
+    if (w->windowTitle() == "Running Mod Installer") {
+      if (!all.contains("Installer closed")) return;
+      if (!said.contains("closed")) { said << "closed"; shot(w, "x2_running"); }
+      press(w, "Finish Create Mod"); return;
+    }
+    if (replace && press(w, "Replace")) return;
+    if (press(w, "Start Installer")) { for (auto* b : w->findChildren<QCheckBox*>()) { for (auto& t : ticked) if (b->text().contains(t)) b->setChecked(true); for (auto& t : unticked) if (b->text().contains(t)) b->setChecked(false); } said << "name " + w->findChild<QLineEdit*>()->text(); shot(w, "x1_setup"); return; }
+    if (all.contains("still running")) busySeen = true;
+    if (auto* m = qobject_cast<QMessageBox*>(w)) { said << m->windowTitle() + ": " + m->text(); shot(w, "x3_" + m->windowTitle().simplified().replace(' ', '_')); }
+    if (!press(w, "OK")) press(w, "Cancel");
+  });
+  clicker->start();
+  auto go = [&](const QString& name) { said.clear(); busySeen = false; QFile::remove(base + " started.txt"); auto* m = m_o->installMod(base + ".exe", name); wait(500); say("        " + said.join(" / ")); return m; };
+  auto complete = [&](const QString& mod) {
+    const QStringList l = files(mods + "/" + mod); say("        " + l.join(", "));
+    return l == QStringList({"Bin/loader/loader.ini", "Unofficial_Patch/cfg/default.cfg", "Unofficial_Patch/gameinfo.txt", "Unofficial_Patch/materials/test/skin.vmt", "Unofficial_Patch/python/fileutil.py", "Unofficial_Patch/python/vamputil.py", "Vampire.exe", "Vampire/dlls/vampire.dll", "meta.ini"});
+  };
+
+  // one real installer, nothing else: the caller looks at the result
+  if (const QString one = qEnvironmentVariable("BMO_TEST_EXE_ONE"); !one.isEmpty()) {
+    QElapsedTimer t; t.start(); auto* m = m_o->installMod(one, {}); say("        " + said.join(" / "));
+    check(m != nullptr, "installed in " + QString::number(t.elapsed() / 1000) + " s"); wait(2500);
+    if (m) { m_o->modList()->setActive(m->name(), true); wait(4000); check(m_o->modList()->state(m->name()).testFlag(IModList::STATE_ACTIVE), "and switched on: " + m->name()); }
+    clicker->stop(); shot(m_window, "x9_end"); return;
+  }
+
+  // run.ps1 -Exe: the profile was last used with this one, another profile with the first
+  if (auto* exes = m_window->findChild<QComboBox*>("executablesListBox")) check(exes->currentText() == "Bloodlines without the patch" && m_o->profile()->absolutePath().size() > 0 && text(m_o->profile()->absolutePath() + "/settings.ini").contains("selected_executable=Bloodlines without the patch"), "the program starts with the game this profile was last used with: " + exes->currentText());
+
+  auto* mod = go({});
+  check(QFileInfo::exists(base + " started.txt"), "the installer opens: " + text(base + " started.txt"));
+  check(mod && mod->name() == "Unofficial Patch 12.1" && complete(mod->name()), "the mod has the whole patch, also the files the game folder has already, but no copies of the original game's");
+  if (mod) check(text(mods + "/" + mod->name() + "/meta.ini").contains("modid=80") && text(mods + "/" + mod->name() + "/meta.ini").contains("version=12.1"), "it knows its Nexus number and version");
+  check(until([&] { return !QFileInfo::exists(staging); }), "the temporary folder is gone");
+
+  ticked = {"Unofficial_Patch"};
+  check(go("With Old Patch") && complete("With Old Patch"), "with the game's old patch in the temporary folder, too");
+  check(text(base + " started.txt").contains("old patch 1"), "and it was there");
+  ticked.clear();
+
+  unticked = {"Fast"}; put(base + ".txt", "stay\n");
+  check(go("Whole Game") && text(base + " started.txt").contains("packs 1"), "the whole game is copied when asked for");
+  check(busySeen, "a program running out of the temporary folder is noticed");
+  { const auto l = files(mods + "/Whole Game"); check(l.contains("Vampire.exe") && !l.contains("Vampire/pack000.vpk") && !l.contains("Vampire/pack102.vpk") && !l.contains("Vampire/sound/a.wav"), "none of the original game's files end up in the mod: " + l.join(" ")); }
+  unticked.clear();
+
+  // a newer patch over the old one
+  QFile::remove(base + ".txt"); const QString info = base + " files/Unofficial_Patch/gameinfo.txt", infoBefore = text(info);
+  put(info, "Hint \"Unofficial Patch 12.2: Bug Fixes and Restored Content.\"");
+  put(base + ".exe.meta", "[General]\nmodID=80\nversion=2\n");
+  replace = true; check(go("Unofficial Patch 12.1") && complete("Unofficial Patch 12.1"), "the mod can be replaced"); replace = false;
+  { const QString meta = text(mods + "/Unofficial Patch 12.1/meta.ini"); check(meta.contains("version=12.2") && meta.contains("modid=80"), "and has the version of the new one: " + QString(meta).replace(QRegularExpression("[\\r\\n]+"), " ").left(200)); }
+  put(info, infoBefore.toUtf8()); QFile::remove(base + ".exe.meta");
+
+  put(base + ".txt", "exit=2\n");
+  check(!go("Stopped") && !QFileInfo::exists(mods + "/Stopped"), "an installer that was cancelled makes no half mod");
+  QFile::remove(base + ".txt");
+
+  // a download, by double click
+  said.clear(); QFile::remove(base + " started.txt");
+  auto* downloads = m_window->findChild<QAbstractItemView*>("downloadView");
+  if (downloads && downloads->model()->rowCount() > 0) { emit downloads->doubleClicked(downloads->model()->index(0, 0)); wait(1500); }
+  say("        " + said.join(" / "));
+  check(said.join(" ").contains("name Unofficial Patch 12.1"), "a downloaded installer starts with a double click");
+  check(until([&] { return !QFileInfo::exists(staging); }), "the temporary folder is gone");
+  if (gameFiles() != before) say(before + "---\n" + gameFiles());
+  check(gameFiles() == before, "nothing in the game folder has changed");
+  clicker->stop(); shot(m_window, "x9_end");
 }

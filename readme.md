@@ -23,11 +23,19 @@ from the program. Switch a mod off and it is gone, without a trace.
 - **Warnings** for missing requirements, mods that load too early, mods installed twice, a missing BLSE or Unofficial
   Patch, and for switching off a mod whose items may be in your saves.
 - **Your changes to a mod's settings** (`.ini`) survive an update of the mod.
-- **Profiles** can have their own game settings and their own saves. Your normal saves are never touched.
+- **Profiles** can have their own game settings, their own saves and their own **Overwrite** folder (Profiles window
+  or right-click Overwrite). Your normal saves are never touched, and generated files from graphics mods or overhauls
+  stay isolated to their profile.
 - **Total conversions** with a game folder of their own, such as Clan Quest UPgraded, install like any other mod. Tick
-  one and its game is in the list next to Run, with its own saves and settings.
+  one and its game automatically appears in the list next to Run (and hides again when you switch it off or change to a
+  profile without it, keeping any per-profile settings intact). Each profile remembers the executable you last picked.
+- **`.exe` mod installers:** drag an `.exe` installer onto the mod list (or choose **Install mod...** / **All Mods →
+  Install from .exe installer...**). The program runs the installer against a temporary copy of your game folder and
+  imports only the new and changed files into a mod, leaving your real game folder clean.
 - **One copy of a mod for every game:** right-click a mod and choose its game folder for the current profile. A skin
-  packed for `Unofficial_Patch` can go to a total conversion in another profile.
+  packed for `Unofficial_Patch` can go to a total conversion in another profile. For mods with multiple overhaul
+  folders, you can choose which folders from the mod to include. The **Game Folder** column, the search box and the
+  filter sidebar let you sort and filter mods by where they go.
 - **Starts the right game:** the Unofficial Patch, a total conversion or the game without the patch, whatever you choose
   next to Run.
 - A faster [virtual file system](https://github.com/bbnng/usvfs) with working fonts, so that mods like

@@ -94,10 +94,11 @@ void ModListViewActions::installMod(const QString& archivePath,
       for (auto iter = extensions.begin(); iter != extensions.end(); ++iter) {
         *iter = "*." + *iter;
       }
+      extensions.push_back("*.exe");
 
       path = FileDialogMemory::getOpenFileName(
           "installMod", m_parent, tr("Choose Mod"), QString(),
-          tr("Mod Archive").append(QString(" (%1)").arg(extensions.join(" "))));
+          tr("Mod Archive or Installer").append(QString(" (%1)").arg(extensions.join(" "))));
     }
 
     if (path.isEmpty()) {

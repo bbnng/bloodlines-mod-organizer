@@ -158,10 +158,26 @@ public:
 
   /**
    * @brief enables or disables the use of local ini files for this profile
-   * disabling this does not delete existing ini files but the global ones will be used
-   * @param enable
+   * when disabling the user will be asked if he wants to remove the ini files
+   * in the profile
+   * @param enable if true, local ini files are enabled, otherwise they are disabled
    */
   bool enableLocalSettings(bool enable);
+
+  /**
+   * @return true if this profile uses its own Overwrite folder
+   */
+  bool localOverwriteEnabled() const;
+
+  /**
+   * @brief enables or disables a profile-specific Overwrite folder
+   */
+  bool enableLocalOverwrite(bool enable);
+
+  /**
+   * @return the Overwrite folder path for this profile (profile-specific or shared)
+   */
+  QString overwritePath() const;
 
   /**
    * @return name of the profile (this is identical to its directory name)

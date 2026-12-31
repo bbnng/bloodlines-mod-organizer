@@ -75,6 +75,22 @@ p, li { white-space: pre-wrap; }
          </widget>
         </item>
         <item>
+         <widget class="QCheckBox" name="localOverwriteBox">
+          <property name="toolTip">
+           <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If checked, generated files that would normally go to the shared Overwrite folder are stored in this profile's own Overwrite folder instead, so they do not affect other profiles.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+          </property>
+          <property name="whatsThis">
+           <string>If checked, files created while running this profile stay in this profile's own Overwrite folder instead of the shared Overwrite folder.</string>
+          </property>
+          <property name="text">
+           <string>Use profile-specific Overwrite</string>
+          </property>
+          <property name="checked">
+           <bool>false</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
          <widget class="QCheckBox" name="invalidationBox">
           <property name="toolTip">
            <string>This ensures data files from mods are actually used. You want to enable this unless you use a different tool for Archive Invalidation.</string>

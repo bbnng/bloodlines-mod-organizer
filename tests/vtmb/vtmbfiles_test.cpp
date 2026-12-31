@@ -279,6 +279,128 @@ static void redirects()
   CHECK(p.redirected && !p.targetAvailable && p.targetFolder == "TQM");
   p = planModRedirect(d.path() + "/conv_mod", "Unofficial_Patch", {"TQM"}, true);
   CHECK(!p.redirected);
+
+  // multi-folder mods: source selection and matching-target precedence
+  mk("multi_overhaul/Unofficial_Patch/vdata/a.txt");
+  mk("multi_overhaul/TQM/vdata/a.txt");
+  auto r2 = FolderRedirects::parse("Multi=Comp_Mod|Unofficial_Patch\r\nBoth=Comp_Mod|Vampire|Unofficial_Patch\r\n");
+  EQ(r2.target("Multi").toUtf8(), "Comp_Mod");
+  CHECK(r2.sources("Multi") == QStringList({"Unofficial_Patch"}));
+  CHECK(r2.sources("Both") == QStringList({"Vampire", "Unofficial_Patch"}));
+  CHECK(r2.renameMod("Multi", "Multi2") && r2.sources("Multi2") == QStringList({"Unofficial_Patch"}));
+  EQ(FolderRedirects::parse(r2.toBytes()).toBytes(), r2.toBytes());
+
+  p = planModRedirect(d.path() + "/multi_overhaul", "Comp_Mod", {"TQM", "Comp_Mod"}, true, {"Unofficial_Patch"});
+  CHECK(p.redirected && p.allContentFolders == QStringList({"Unofficial_Patch", "TQM"}) &&
+        p.contentFolders == QStringList({"Unofficial_Patch"}));
+  // redirecting to Unofficial_Patch gives Unofficial_Patch highest precedence (last) even when all folders are merged
+  p = planModRedirect(d.path() + "/multi_overhaul", "Unofficial_Patch", {"TQM"}, true);
+  CHECK(p.redirected && p.contentFolders == QStringList({"TQM", "Unofficial_Patch"}));
+  // unknown chosen source falls back to all folders rather than emptying the mod
+  p = planModRedirect(d.path() + "/multi_overhaul", "Comp_Mod", {"TQM", "Comp_Mod"}, true, {"NoSuchFolder"});
+  CHECK(p.redirected && p.contentFolders == QStringList({"Unofficial_Patch", "TQM"}));
+}
+
+static void staging()
+{
+  EQ(suggestModNameFromExe("Open_Elysium_1.2_Setup.exe").toUtf8(), "Open Elysium 1.2");
+  EQ(suggestModNameFromExe("VTMBup115.exe").toUtf8(), "Unofficial Patch 11.5");
+  EQ(suggestModNameFromExe("VTMBup98.exe").toUtf8(), "Unofficial Patch 9.8");
+  EQ(suggestModNameFromExe("VTMBup121.rc1 80 2 2026-01-02T03-04Z AbCd1234.exe").toUtf8(), "Unofficial Patch 12.1");
+  EQ(suggestModNameFromExe("Some Quest 2 1234 1.0.3 2026-01-02T03-04Z AbCd1234.exe").toUtf8(), "Some Quest 2");
+  CHECK(parseExeDownload("VTMBup121.rc1 80 2 2026-01-02T03-04Z AbCd1234.exe").modId == 80 && parseExeDownload("setup 12.exe").modId == 0);
+  EQ(suggestModNameFromExe("setup.exe").toUtf8(), "setup");
+  EQ(suggestModNameFromExe("CQM_4.1-Installer.exe").toUtf8(), "CQM 4.1");
+
+  CHECK(shouldSkipStagingBaseline("Unofficial_Patch/save/a.sav"));
+  CHECK(shouldSkipStagingBaseline("Vampire/screenshots/shot.bmp"));
+  CHECK(shouldSkipStagingBaseline("Bin/loader/blse/blse.log"));
+  CHECK(shouldSkipStagingBaseline("crash-123.dmp"));
+  CHECK(!shouldSkipStagingBaseline("Vampire/pack000.vpk"));
+  CHECK(!shouldSkipStagingBaseline("Vampire.exe"));
+
+  CHECK(shouldSkipFastStaging("Vampire/pack000.vpk"));
+  CHECK(shouldSkipFastStaging("Vampire/maps/sm_hub_1.bsp"));
+  CHECK(shouldSkipFastStaging("Vampire/sound/area/a.mp3"));
+  CHECK(shouldSkipFastStaging("Vampire/media/intro.bik"));
+  CHECK(shouldSkipFastStaging("Docs/readme.txt"));
+  CHECK(!shouldSkipFastStaging("Vampire.exe"));
+  CHECK(!shouldSkipFastStaging("Bin/engine.dll"));
+  CHECK(!shouldSkipFastStaging("Vampire/dlls/vampire.dll"));
+  CHECK(!shouldSkipFastStaging("Vampire/cl_dlls/client.dll"));
+  CHECK(!shouldSkipFastStaging("Vampire/python/vamputil.py"));
+  CHECK(!shouldSkipFastStaging("Vampire/gameinfo.txt"));
+
+  CHECK(shouldSkipCapturedFile("unins000.exe") && shouldSkipCapturedFile("unins000.dat") &&
+        shouldSkipCapturedFile("uninstall.exe"));
+  CHECK(!shouldSkipCapturedFile("CQU/unins000.exe") && !shouldSkipCapturedFile("Vampire.exe"));
+
+  QTemporaryDir d;
+  auto write = [](const QString& p, const QByteArray& data) {
+    QDir().mkpath(QFileInfo(p).absolutePath());
+    QFile f(p);
+    (void)f.open(QIODevice::WriteOnly);
+    f.write(data);
+  };
+  write(d.path() + "/inno.exe", "MZ...Inno Setup Setup Data (6.0.0)...");
+  write(d.path() + "/nsis.exe", "MZ...Nullsoft.NSIS.exehead...");
+  write(d.path() + "/plain.exe", "MZ...plain custom installer...");
+  EQ(detectExeInstallerArgs(d.path() + "/inno.exe", "C:\\stage").toUtf8(), "/DIR=\"C:\\stage\"");
+  EQ(detectExeInstallerArgs(d.path() + "/nsis.exe", "C:\\stage").toUtf8(), "/D=C:\\stage");
+  EQ(detectExeInstallerArgs(d.path() + "/plain.exe", "C:\\stage").toUtf8(), "");
+
+  // baseline vs staged diff: untouched, timestamp-bumped identical, modified, added, unins skipped
+  const QString game = d.path() + "/game", stage = d.path() + "/stage";
+  write(game + "/Vampire.exe", "OLD_EXE");
+  write(game + "/Vampire/pack000.vpk", "SAME_VPK");
+  write(game + "/Bin/engine.dll", "SAME_DLL");
+
+  QMap<QString, StagingEntry> base;
+  for (const QString& rel : {"Vampire.exe", "Vampire/pack000.vpk", "Bin/engine.dll"}) {
+    QDir().mkpath(QFileInfo(stage + "/" + rel).absolutePath());
+    QFile::copy(game + "/" + rel, stage + "/" + rel);
+    const QFileInfo fi(stage + "/" + rel);
+    base[rel.toLower()] = {fi.size(), fi.lastModified().toMSecsSinceEpoch(), game + "/" + rel};
+  }
+  // bump mtime on engine.dll with identical bytes -> must still be skipped
+  base["bin/engine.dll"].mtimeMs -= 5000;
+  // overwrite Vampire.exe with new bytes -> must be captured as modified
+  write(stage + "/Vampire.exe", "PATCHED_EXE_LONGER");
+  // add new files + uninstaller junk
+  write(stage + "/Open_Elysium/gameinfo.txt", "\"GameInfo\" { game \"Open Elysium\" }");
+  write(stage + "/unins000.exe", "JUNK");
+
+  const StagingDiff diff = diffStagingDirectory(stage, base);
+  CHECK(diff.added == QStringList({"Open_Elysium/gameinfo.txt"}));
+  CHECK(diff.modified == QStringList({"Vampire.exe"}));
+
+  // a file written again without a change: needed when it is not the original game's
+  CHECK(isStockFile("Vampire.exe") && isStockFile("vampire/dlls/x.dll") && isStockFile("Bin\\a.dll") && !isStockFile("Unofficial_Patch/python/vamputil.py") && !isStockFile("Patch_Extras/a.txt"));
+  {
+    const QString g = d.path() + "/g2", s = d.path() + "/s2"; QMap<QString, StagingEntry> b;
+    for (const QString& rel : {"Vampire/pack102.vpk", "Vampire/maps/a.ain", "Unofficial_Patch/python/a.py", "Unofficial_Patch/python/untouched.py"}) {
+      write(g + "/" + rel, "same"); QDir().mkpath(QFileInfo(s + "/" + rel).absolutePath());
+      const bool staged = !rel.endsWith(".ain"); QFile::copy(g + "/" + rel, s + "/" + rel);
+      const QFileInfo fi(s + "/" + rel); b[rel.toLower()] = {fi.size(), fi.lastModified().toMSecsSinceEpoch(), g + "/" + rel, staged ? fileIdOf(s + "/" + rel) : 0, staged, isStockFile(rel)};
+    }
+    // as Inno Setup does it: a new file with the old time and the old contents
+    for (const QString& rel : {"Vampire/pack102.vpk", "Unofficial_Patch/python/a.py"}) {
+      const QString f = s + "/" + rel; const auto t = QFileInfo(f).lastModified();
+      write(f + ".tmp", "same"); { QFile o(f + ".tmp"); (void)o.open(QIODevice::ReadWrite); o.setFileTime(t, QFileDevice::FileModificationTime); }
+      QFile::remove(f); QFile::rename(f + ".tmp", f);
+    }
+    const auto r = diffStagingDirectory(s, b);
+    CHECK(r.added.isEmpty() && r.modified == QStringList({"Unofficial_Patch/python/a.py"}));
+  }
+  {
+    const QString l = d.path() + "/links"; auto wide = [](const QString& t) { return QByteArray("L") + QByteArray(reinterpret_cast<const char*>(t.utf16()), t.size() * 2); };
+    write(l + "/Bloodlines.lnk", wide("C:\\Games\\Vampire.exe")); write(l + "/other.lnk", "other");
+    const ShortcutGuard guard({l, d.path() + "/not there"});
+    write(l + "/Bloodlines.lnk", wide("C:\\x\\20261231-1\\Vampire.exe")); write(l + "/new.lnk", "C:\\x\\20261231-1\\Vampire.exe"); write(l + "/own.lnk", "made by the player");
+    CHECK(guard.restore("20261231-1") == 2);
+    CHECK(QDir(l).entryList(QDir::Files | QDir::System) == QStringList({"Bloodlines.lnk", "other.lnk", "own.lnk"}));
+    QFile f(l + "/Bloodlines.lnk"); (void)f.open(QIODevice::ReadOnly); EQ(f.readAll(), wide("C:\\Games\\Vampire.exe"));
+  }
 }
 
 static void real(const QString& vtm)
@@ -290,7 +412,7 @@ static void real(const QString& vtm)
 
 int main(int argc, char** argv)
 {
-  versions(); manifest(); loadOrder(); sync(); requirements(); files(); downloads(); settings(); start(); conversions(); inside(); redirects(); saves();
+  versions(); manifest(); loadOrder(); sync(); requirements(); files(); downloads(); settings(); start(); conversions(); inside(); redirects(); staging(); saves();
   if (argc > 1) real(QString::fromLocal8Bit(argv[1]));
   std::printf("%d checks, %d failed\n", checks, failed);
   return failed != 0;

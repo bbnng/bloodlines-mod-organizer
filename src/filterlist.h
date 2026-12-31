@@ -48,8 +48,10 @@ private:
   bool cycleItem(QTreeWidgetItem* item, int direction);
 
   QTreeWidgetItem* addCriteriaItem(QTreeWidgetItem* root, const QString& name,
-                                   int categoryID, ModListSortProxy::CriteriaType type);
+                                   int categoryID, ModListSortProxy::CriteriaType type,
+                                   const QString& text = {});
 
+  void addGameFolderCriteria();
   void addContentCriteria();
   void addCategoryCriteria(QTreeWidgetItem* root, const std::set<int>& categoriesUsed,
                            int targetID);

@@ -98,6 +98,7 @@ protected:
 
 private slots:
   void on_localIniFilesBox_stateChanged(int state);
+  void on_localOverwriteBox_stateChanged(int state);
 
 private:
   QListWidgetItem* addItem(const QString& name);

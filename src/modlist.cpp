@@ -195,6 +195,10 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
         (column == COL_CONFLICTFLAGS)) {
       return QVariant();
     } else if (column == COL_NAME) {
+      if (role == Qt::DisplayRole && modInfo->isOverwrite() && m_Profile != nullptr &&
+          m_Profile->localOverwriteEnabled()) {
+        return tr("Overwrite (Profile)");
+      }
       QString name = getDisplayName(modInfo);
       if (role == Qt::DisplayRole && m_Organizer != nullptr && modInfo->isRegular()) {
         if (const auto* game =
@@ -277,6 +281,14 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       }
     } else if (column == COL_NOTES) {
       return modInfo->comments();
+    } else if (column == COL_GAMEFOLDER) {
+      if (m_Organizer != nullptr && modInfo->isRegular()) {
+        if (const auto* game =
+                dynamic_cast<const vtmb::Game*>(m_Organizer->managedGame())) {
+          return game->modGameFolderDisplay(modInfo->name());
+        }
+      }
+      return QVariant();
     } else {
       return tr("invalid");
     }
@@ -295,7 +307,7 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       }
     } else if (column == COL_VERSION) {
       return QVariant(Qt::AlignRight | Qt::AlignVCenter);
-    } else if (column == COL_NOTES) {
+    } else if (column == COL_NOTES || column == COL_GAMEFOLDER) {
       return QVariant(Qt::AlignLeft | Qt::AlignVCenter);
     } else {
       return QVariant(Qt::AlignCenter | Qt::AlignVCenter);
@@ -375,6 +387,16 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       } else if (highlight & ModInfo::HIGHLIGHT_INVALID) {
         return QBrush(Qt::darkGray);
       } else if (m_Organizer != nullptr && modInfo->isRegular()) {
+        if (const auto* game =
+                dynamic_cast<const vtmb::Game*>(m_Organizer->managedGame())) {
+          const QString target = game->modFolder(modInfo->name());
+          if (!target.isEmpty() && !game->isFolderAvailable(target)) {
+            return QBrush(QColor(180, 90, 0));
+          }
+        }
+      }
+    } else if (column == COL_GAMEFOLDER) {
+      if (m_Organizer != nullptr && modInfo->isRegular()) {
         if (const auto* game =
                 dynamic_cast<const vtmb::Game*>(m_Organizer->managedGame())) {
           const QString target = game->modFolder(modInfo->name());
@@ -514,6 +536,17 @@ QVariant ModList::data(const QModelIndex& modelIndex, int role) const
       return ToQString(categoryString.str());
     } else if (column == COL_NOTES) {
       return getFlagText(ModInfo::FLAG_NOTES, modInfo);
+    } else if (column == COL_GAMEFOLDER) {
+      if (m_Organizer != nullptr && modInfo->isRegular()) {
+        if (const auto* game =
+                dynamic_cast<const vtmb::Game*>(m_Organizer->managedGame())) {
+          const QString tip = game->modGameFolderToolTip(modInfo->name());
+          if (!tip.isEmpty()) {
+            return tip;
+          }
+        }
+      }
+      return QVariant();
     } else {
       return QVariant();
     }
@@ -1376,6 +1409,8 @@ QString ModList::getColumnName(int column)
     return tr("Installation");
   case COL_NOTES:
     return tr("Notes");
+  case COL_GAMEFOLDER:
+    return tr("Game Folder");
   default:
     return tr("unknown");
   }
@@ -1424,6 +1459,8 @@ QString ModList::getColumnToolTip(int column) const
     return tr("Time this mod was installed");
   case COL_NOTES:
     return tr("User notes about the mod");
+  case COL_GAMEFOLDER:
+    return tr("Game folder this mod's files go to in the current profile.");
   default:
     return tr("unknown");
   }

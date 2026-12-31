@@ -957,6 +957,51 @@ bool Profile::enableLocalSettings(bool enable)
   return true;
 }
 
+bool Profile::localOverwriteEnabled() const
+{
+  return setting("", "LocalOverwrite", false).toBool();
+}
+
+bool Profile::enableLocalOverwrite(bool enable)
+{
+  if (enable) {
+    if (!m_Directory.exists("overwrite")) {
+      m_Directory.mkdir("overwrite");
+    }
+  } else {
+    const QString ownPath = m_Directory.absoluteFilePath("overwrite");
+    if (QDir(ownPath).exists() &&
+        !QDir(ownPath).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty()) {
+      QDialogButtonBox::StandardButton res = QuestionBoxMemory::query(
+          QApplication::activeModalWidget(), "deleteOverwriteQuery",
+          tr("Delete profile-specific Overwrite files?"),
+          tr("Do you want to delete the files in this profile's Overwrite folder? "
+             "(If you select \"No\", the files will stay in the profile folder and "
+             "reappear if you re-enable profile-specific Overwrite.)"),
+          QDialogButtonBox::No | QDialogButtonBox::Yes | QDialogButtonBox::Cancel,
+          QDialogButtonBox::No);
+      if (res == QMessageBox::Yes) {
+        shellDelete(QStringList(ownPath), true);
+      } else if (res == QMessageBox::No) {
+        // keep files for later
+      } else {
+        return false;
+      }
+    }
+  }
+  storeSetting("", "LocalOverwrite", enable);
+  m_Settings->sync();
+  return true;
+}
+
+QString Profile::overwritePath() const
+{
+  if (localOverwriteEnabled()) {
+    return QDir::cleanPath(m_Directory.absoluteFilePath("overwrite"));
+  }
+  return QDir::cleanPath(Settings::instance().paths().overwrite());
+}
+
 QString Profile::getModlistFileName() const
 {
   return QDir::cleanPath(m_Directory.absoluteFilePath("modlist.txt"));
@@ -1035,8 +1080,12 @@ QString Profile::savePath() const
 void Profile::rename(const QString& newName)
 {
   QDir profileDir(Settings::instance().paths().profiles());
+  // the old object would write into a folder with the old name, and make it again
+  delete m_Settings;
   profileDir.rename(name(), newName);
   m_Directory.setPath(profileDir.absoluteFilePath(newName));
+  m_Settings =
+      new QSettings(m_Directory.absoluteFilePath("settings.ini"), QSettings::IniFormat);
 }
 
 QString keyName(const QString& section, const QString& name)

@@ -93,7 +93,8 @@ public:
     COL_INSTALLTIME,
     COL_PRIORITY,
     COL_NOTES,
-    COL_LASTCOLUMN = COL_NOTES,
+    COL_GAMEFOLDER,
+    COL_LASTCOLUMN = COL_GAMEFOLDER,
   };
 
   using SignalModInstalled    = boost::signals2::signal<void(MOBase::IModInterface*)>;

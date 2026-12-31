@@ -1,10 +1,15 @@
 #include "vtmbfiles.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSaveFile>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
 #include <algorithm>
 
 namespace vtmb
@@ -837,10 +842,25 @@ FolderRedirects FolderRedirects::parse(const QByteArray& bytes)
     if (eq < 1) {
       continue;
     }
-    const QString mod    = raw.left(eq).trimmed();
-    const QString folder = raw.mid(eq + 1).trimmed();
-    if (!mod.isEmpty() && !folder.isEmpty()) {
-      r.set(mod, folder);
+    const QString mod   = raw.left(eq).trimmed();
+    const QString value = raw.mid(eq + 1).trimmed();
+    if (mod.isEmpty() || value.isEmpty()) {
+      continue;
+    }
+    const QStringList parts = value.split('|', Qt::SkipEmptyParts);
+    if (parts.isEmpty()) {
+      continue;
+    }
+    const QString folder = parts.front().trimmed();
+    QStringList sources;
+    for (qsizetype i = 1; i < parts.size(); ++i) {
+      const QString s = parts[i].trimmed();
+      if (!s.isEmpty() && !sources.contains(s, Qt::CaseInsensitive)) {
+        sources.push_back(s);
+      }
+    }
+    if (!folder.isEmpty()) {
+      r.set(mod, folder, sources);
     }
   }
   return r;
@@ -853,7 +873,17 @@ FolderRedirects FolderRedirects::read(const QString& file)
 
 QString FolderRedirects::target(const QString& mod) const
 {
-  for (auto it = m_targets.constBegin(); it != m_targets.constEnd(); ++it) {
+  return entry(mod).target;
+}
+
+QStringList FolderRedirects::sources(const QString& mod) const
+{
+  return entry(mod).sources;
+}
+
+FolderRedirect FolderRedirects::entry(const QString& mod) const
+{
+  for (auto it = m_entries.constBegin(); it != m_entries.constEnd(); ++it) {
     if (same(it.key(), mod)) {
       return it.value();
     }
@@ -861,23 +891,31 @@ QString FolderRedirects::target(const QString& mod) const
   return {};
 }
 
-void FolderRedirects::set(const QString& mod, const QString& folder)
+void FolderRedirects::set(const QString& mod, const QString& folder,
+                          const QStringList& sources)
 {
   removeMod(mod);
   const QString clean = folder.trimmed();
   if (!mod.isEmpty() && !clean.isEmpty()) {
-    m_targets[mod] = clean;
+    QStringList cleanSources;
+    for (const QString& s : sources) {
+      const QString t = s.trimmed();
+      if (!t.isEmpty() && !cleanSources.contains(t, Qt::CaseInsensitive)) {
+        cleanSources.push_back(t);
+      }
+    }
+    m_entries[mod] = {clean, cleanSources};
   }
 }
 
 bool FolderRedirects::renameMod(const QString& oldName, const QString& newName)
 {
-  for (auto it = m_targets.begin(); it != m_targets.end(); ++it) {
+  for (auto it = m_entries.begin(); it != m_entries.end(); ++it) {
     if (same(it.key(), oldName)) {
-      const QString folder = it.value();
-      m_targets.erase(it);
+      const FolderRedirect redir = it.value();
+      m_entries.erase(it);
       if (!newName.isEmpty()) {
-        set(newName, folder);
+        set(newName, redir.target, redir.sources);
       }
       return true;
     }
@@ -887,27 +925,40 @@ bool FolderRedirects::renameMod(const QString& oldName, const QString& newName)
 
 bool FolderRedirects::removeMod(const QString& mod)
 {
-  for (auto it = m_targets.begin(); it != m_targets.end(); ++it) {
+  for (auto it = m_entries.begin(); it != m_entries.end(); ++it) {
     if (same(it.key(), mod)) {
-      m_targets.erase(it);
+      m_entries.erase(it);
       return true;
     }
   }
   return false;
 }
 
+QMap<QString, QString> FolderRedirects::all() const
+{
+  QMap<QString, QString> out;
+  for (auto it = m_entries.constBegin(); it != m_entries.constEnd(); ++it) {
+    out[it.key()] = it.value().target;
+  }
+  return out;
+}
+
 QByteArray FolderRedirects::toBytes() const
 {
   QString s;
-  for (auto it = m_targets.constBegin(); it != m_targets.constEnd(); ++it) {
-    s += it.key() + "=" + it.value() + "\r\n";
+  for (auto it = m_entries.constBegin(); it != m_entries.constEnd(); ++it) {
+    s += it.key() + "=" + it.value().target;
+    for (const QString& src : it.value().sources) {
+      s += "|" + src;
+    }
+    s += "\r\n";
   }
   return s.toUtf8();
 }
 
 bool FolderRedirects::write(const QString& file, QString* error) const
 {
-  if (m_targets.isEmpty()) {
+  if (m_entries.isEmpty()) {
     if (QFileInfo::exists(file) && !QFile::remove(file)) {
       if (error) {
         *error = QString("could not remove %1").arg(file);
@@ -1001,7 +1052,8 @@ bool canRedirectMod(const QString& modPath, const QStringList& conversionFolders
 
 ModRedirectPlan planModRedirect(const QString& modPath, const QString& chosenTarget,
                                 const QStringList& conversionFolders,
-                                bool targetAvailable)
+                                bool targetAvailable,
+                                const QStringList& chosenSources)
 {
   ModRedirectPlan plan;
   const QString target = chosenTarget.trimmed();
@@ -1012,11 +1064,283 @@ ModRedirectPlan planModRedirect(const QString& modPath, const QString& chosenTar
   if (!canRedirectMod(modPath, conversionFolders, &folders)) {
     return plan;
   }
-  plan.redirected      = true;
-  plan.targetAvailable = targetAvailable;
-  plan.targetFolder    = target;
-  plan.contentFolders  = folders;
+
+  QStringList selected;
+  if (chosenSources.isEmpty()) {
+    selected = folders;
+  } else {
+    for (const QString& f : folders) {
+      if (chosenSources.contains(f, Qt::CaseInsensitive)) {
+        selected.push_back(f);
+      }
+    }
+    if (selected.isEmpty()) {
+      selected = folders;
+    }
+  }
+
+  // If the mod already has a folder matching the target, give it highest precedence (last)
+  for (qsizetype i = 0; i + 1 < selected.size(); ++i) {
+    if (same(selected[i], target)) {
+      const QString match = selected.takeAt(i);
+      selected.push_back(match);
+      break;
+    }
+  }
+
+  plan.redirected        = true;
+  plan.targetAvailable   = targetAvailable;
+  plan.targetFolder      = target;
+  plan.allContentFolders = folders;
+  plan.contentFolders    = selected;
   return plan;
+}
+
+// ---------------------------------------------------------------------------- .exe staging
+
+ExeDownload parseExeDownload(const QString& exeFileName)
+{
+  ExeDownload d;
+  d.name = QFileInfo(exeFileName).completeBaseName();
+  // name, mod number, version, date, a random part
+  static const QRegularExpression nexus(
+      "^(.+) ([1-9][0-9]*) (\\S+) [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}Z \\S+$");
+  if (const auto m = nexus.match(d.name); m.hasMatch()) {
+    d.name  = m.captured(1);
+    d.modId = m.captured(2).toInt();
+  }
+  return d;
+}
+
+QString suggestModNameFromExe(const QString& exeFileName)
+{
+  QString name = parseExeDownload(exeFileName).name;
+  // the patch's installers: "VTMBup121.rc1" is 12.1
+  static const QRegularExpression patch("^VTMBup([0-9]{1,2})([0-9])(?![0-9])",
+                                        QRegularExpression::CaseInsensitiveOption);
+  if (const auto m = patch.match(name); m.hasMatch()) {
+    return QString("Unofficial Patch %1.%2").arg(m.captured(1), m.captured(2));
+  }
+  name.replace('_', ' ');
+  name = name.simplified();
+  static const QRegularExpression trailing(
+      "(?:[\\s-]+(?:setup|installer|install))+$",
+      QRegularExpression::CaseInsensitiveOption);
+  const QString stripped = QString(name).remove(trailing).trimmed();
+  if (!stripped.isEmpty()) {
+    name = stripped;
+  }
+  static const QRegularExpression bad("[\\\\/:*?\"<>|]+");
+  name.remove(bad);
+  name = name.simplified();
+  return name.isEmpty() ? QStringLiteral("Installed Mod") : name;
+}
+
+QString detectExeInstallerArgs(const QString& exePath, const QString& stagingNativeDir)
+{
+  if (exePath.isEmpty() || stagingNativeDir.isEmpty()) {
+    return {};
+  }
+  QFile f(exePath);
+  if (!f.open(QIODevice::ReadOnly)) {
+    return {};
+  }
+  // Installer stubs keep their signature near the start of the PE binary
+  const QByteArray head = f.read(1024 * 1024);
+  if (head.contains("Inno Setup Setup Data") || head.contains("Inno Setup Messages") ||
+      head.contains("JR.Inno.Setup")) {
+    return QString("/DIR=\"%1\"").arg(stagingNativeDir);
+  }
+  if (head.contains("Nullsoft.NSIS.exehead") || head.contains("NullsoftInst")) {
+    return QString("/D=%1").arg(stagingNativeDir);
+  }
+  return {};
+}
+
+bool shouldSkipStagingBaseline(const QString& relPath)
+{
+  QString p = QString(relPath).replace('\\', '/').toLower();
+  while (p.startsWith('/')) {
+    p.remove(0, 1);
+  }
+  const QStringList parts = p.split('/', Qt::SkipEmptyParts);
+  if (parts.isEmpty()) {
+    return false;
+  }
+  if (parts.size() >= 2 && (parts[1] == "save" || parts[1] == "screenshots")) {
+    return true;
+  }
+  const QString& file = parts.last();
+  if (file.endsWith(".log") || file.startsWith("crash-")) {
+    return true;
+  }
+  return false;
+}
+
+bool shouldSkipFastStaging(const QString& relPath)
+{
+  QString p = QString(relPath).replace('\\', '/').toLower();
+  while (p.startsWith('/')) {
+    p.remove(0, 1);
+  }
+  // manuals, the SDK, and the extras of an older patch
+  for (const char* folder : {"docs/", "patch_extras/", "sdkcontent/", "sdkbinaries/"}) {
+    if (p.startsWith(folder)) {
+      return true;
+    }
+  }
+  if (p.startsWith("vampire/")) {
+    const QString sub = p.mid(8);
+    if (sub.startsWith("maps/") || sub.startsWith("sound/") || sub.startsWith("media/")) {
+      return true;
+    }
+    if (!sub.contains('/') && sub.endsWith(".vpk")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool shouldSkipCapturedFile(const QString& relPath)
+{
+  QString p = QString(relPath).replace('\\', '/').toLower();
+  while (p.startsWith('/')) {
+    p.remove(0, 1);
+  }
+  if (p.contains('/')) {
+    return false;
+  }
+  static const QRegularExpression unins("^unins[0-9]{3}\\.(exe|dat|msg)$");
+  return unins.match(p).hasMatch() || p == "uninstall.exe" || p == "uninst.exe";
+}
+
+bool isStockFile(const QString& relPath)
+{
+  const QString p = QString(relPath).replace('\\', '/');
+  if (!p.contains('/')) {
+    return true;
+  }
+  return QStringList{"Vampire", "Bin", "Docs"}.contains(p.section('/', 0, 0),
+                                                         Qt::CaseInsensitive);
+}
+
+quint64 fileIdOf(const QString& file)
+{
+  const HANDLE h = ::CreateFileW(
+      QDir::toNativeSeparators(file).toStdWString().c_str(), FILE_READ_ATTRIBUTES,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+      FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (h == INVALID_HANDLE_VALUE) {
+    return 0;
+  }
+  BY_HANDLE_FILE_INFORMATION info{};
+  const bool ok = ::GetFileInformationByHandle(h, &info) != 0;
+  ::CloseHandle(h);
+  return ok ? (static_cast<quint64>(info.nFileIndexHigh) << 32) | info.nFileIndexLow : 0;
+}
+
+// Qt takes a .lnk for a link and only lists one without a target with "System"
+constexpr QDir::Filters Links = QDir::Files | QDir::System | QDir::Hidden;
+
+ShortcutGuard::ShortcutGuard(const QStringList& folders) : m_folders(folders)
+{
+  for (const QString& folder : folders) {
+    for (const QFileInfo& f : QDir(folder).entryInfoList({"*.lnk"}, Links)) {
+      m_before[f.absoluteFilePath()] = readAll(f.absoluteFilePath());
+    }
+  }
+}
+
+int ShortcutGuard::restore(const QString& target) const
+{
+  // a .lnk has the path of its target as UTF-16, as single bytes or both
+  const QByteArray wide(reinterpret_cast<const char*>(target.utf16()), target.size() * 2);
+  const QByteArray narrow = target.toLocal8Bit();
+  int removed             = 0;
+  for (const QString& folder : m_folders) {
+    for (const QFileInfo& f : QDir(folder).entryInfoList({"*.lnk"}, Links)) {
+      const QString path     = f.absoluteFilePath();
+      const QByteArray bytes = readAll(path);
+      if (!bytes.contains(wide) && !bytes.contains(narrow)) {
+        continue;
+      }
+      if (const auto old = m_before.find(path); old != m_before.end()) {
+        QFile out(path);
+        if (out.open(QIODevice::WriteOnly)) {
+          out.write(*old);
+          ++removed;
+        }
+      } else if (QFile::remove(path)) {
+        ++removed;
+      }
+    }
+  }
+  return removed;
+}
+
+namespace
+{
+  bool filesEqual(const QString& a, const QString& b)
+  {
+    QFile fa(a), fb(b);
+    if (!fa.open(QIODevice::ReadOnly) || !fb.open(QIODevice::ReadOnly)) {
+      return false;
+    }
+    if (fa.size() != fb.size()) {
+      return false;
+    }
+    constexpr qint64 kChunk = 64 * 1024;
+    while (!fa.atEnd()) {
+      const QByteArray ba = fa.read(kChunk);
+      const QByteArray bb = fb.read(kChunk);
+      if (ba != bb) {
+        return false;
+      }
+    }
+    return true;
+  }
+}  // namespace
+
+StagingDiff diffStagingDirectory(const QString& stagingDir,
+                                 const QMap<QString, StagingEntry>& baseline)
+{
+  StagingDiff diff;
+  const QDir root(stagingDir);
+  for (QDirIterator it(stagingDir, QDir::Files | QDir::Hidden,
+                       QDirIterator::Subdirectories);
+       it.hasNext();) {
+    const QString fullPath = it.next();
+    const QString rel      = root.relativeFilePath(fullPath);
+    if (shouldSkipCapturedFile(rel)) {
+      continue;
+    }
+    const auto baseIt = baseline.find(rel.toLower());
+    if (baseIt == baseline.end()) {
+      diff.added.push_back(rel);
+      continue;
+    }
+    const QFileInfo fi = it.fileInfo();
+    const bool written =
+        !baseIt->staged || fi.size() != baseIt->size ||
+        fi.lastModified().toMSecsSinceEpoch() != baseIt->mtimeMs ||
+        (baseIt->fileId != 0 && fileIdOf(fullPath) != baseIt->fileId);
+    if (!written) {
+      continue;
+    }
+    if (baseIt->stock && !baseIt->sourcePath.isEmpty() &&
+        filesEqual(fullPath, baseIt->sourcePath)) {
+      continue;
+    }
+    diff.modified.push_back(rel);
+  }
+  std::sort(diff.added.begin(), diff.added.end(), [](const QString& a, const QString& b) {
+    return a.compare(b, Qt::CaseInsensitive) < 0;
+  });
+  std::sort(diff.modified.begin(), diff.modified.end(),
+            [](const QString& a, const QString& b) {
+              return a.compare(b, Qt::CaseInsensitive) < 0;
+            });
+  return diff;
 }
 
 }  // namespace vtmb

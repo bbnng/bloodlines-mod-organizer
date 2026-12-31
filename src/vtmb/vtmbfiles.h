@@ -230,26 +230,37 @@ bool isSettingsFile(const QString& pathInGameFolder);
 // ---- per-profile game folder redirects --------------------------------------------------
 inline const QString FolderRedirectsFile = QStringLiteral("vtmb_folders.txt");
 
+struct FolderRedirect
+{
+  QString target;       // target game folder ("CQU"); empty = as packed
+  QStringList sources;  // empty = all content folders of the mod
+
+  bool operator==(const FolderRedirect&) const = default;
+};
+
 // Which game folder a mod's content files go to in one profile. Stored in the profile's
-// folder, one "mod=folder" line per redirected mod. Missing or empty means "as packed".
+// folder, one "mod=folder" (or "mod=folder|src1|src2") line per redirected mod. Missing
+// or empty means "as packed".
 class FolderRedirects
 {
 public:
   static FolderRedirects parse(const QByteArray& bytes);
   static FolderRedirects read(const QString& file);
 
-  QString target(const QString& mod) const;  // empty: as packed
-  void set(const QString& mod, const QString& folder);
+  QString target(const QString& mod) const;       // empty: as packed
+  QStringList sources(const QString& mod) const;  // empty: all content folders
+  FolderRedirect entry(const QString& mod) const;
+  void set(const QString& mod, const QString& folder, const QStringList& sources = {});
   bool renameMod(const QString& oldName, const QString& newName);
   bool removeMod(const QString& mod);
-  bool empty() const { return m_targets.isEmpty(); }
-  QMap<QString, QString> all() const { return m_targets; }
+  bool empty() const { return m_entries.isEmpty(); }
+  QMap<QString, QString> all() const;
 
   QByteArray toBytes() const;
   bool write(const QString& file, QString* error = nullptr) const;  // removes file when empty
 
 private:
-  QMap<QString, QString> m_targets;  // mod name -> target game folder
+  QMap<QString, FolderRedirect> m_entries;  // mod name -> redirect
 };
 
 // Content folders inside a mod, in merge order (lowest to highest precedence):
@@ -270,12 +281,70 @@ struct ModRedirectPlan
   bool redirected      = false;
   bool targetAvailable = true;
   QString targetFolder;
-  QStringList contentFolders;  // in merge order (lowest to highest precedence)
+  QStringList allContentFolders;  // all content folders in the mod (skipped at top level)
+  QStringList contentFolders;     // selected folders to mount into targetFolder (merge order)
 };
 
 ModRedirectPlan planModRedirect(const QString& modPath, const QString& chosenTarget,
                                 const QStringList& conversionFolders,
-                                bool targetAvailable);
+                                bool targetAvailable,
+                                const QStringList& chosenSources = {});
+
+// ---- .exe installer staging & diff ------------------------------------------------------
+struct StagingEntry
+{
+  qint64 size    = 0;
+  qint64 mtimeMs = 0;
+  QString sourcePath;
+  quint64 fileId = 0;      // of the copy: installers put a new file in place of the old one
+  bool staged    = true;   // false: left out of the temporary folder to save time
+  bool stock     = true;   // the original game's: always there, never needed in a mod
+};
+
+struct StagingDiff
+{
+  QStringList added;
+  QStringList modified;
+
+  bool empty() const { return added.isEmpty() && modified.isEmpty(); }
+  qsizetype total() const { return added.size() + modified.size(); }
+};
+
+// "VTMBup121.rc1 80 2 2026-01-02T03-04Z AbCd1234.exe": the names Nexus gives downloads
+struct ExeDownload
+{
+  QString name;
+  int modId = 0;
+};
+ExeDownload parseExeDownload(const QString& exeFileName);
+QString suggestModNameFromExe(const QString& exeFileName);
+
+// Does this file belong to the original game, which every mod can rely on?
+bool isStockFile(const QString& relPath);
+quint64 fileIdOf(const QString& file);
+
+// Installers put shortcuts on the desktop that lead into the temporary folder. This
+// remembers what was there before and puts it back.
+class ShortcutGuard
+{
+public:
+  explicit ShortcutGuard(const QStringList& folders);
+  // removes the shortcuts that contain "target", returns how many
+  int restore(const QString& target) const;
+
+private:
+  QStringList m_folders;
+  QMap<QString, QByteArray> m_before;
+};
+QString detectExeInstallerArgs(const QString& exePath, const QString& stagingNativeDir);
+bool shouldSkipStagingBaseline(const QString& relPath);
+bool shouldSkipFastStaging(const QString& relPath);
+bool shouldSkipCapturedFile(const QString& relPath);
+// What an installer left in the temporary folder, compared with what was put there. Files
+// it wrote again without a change count too, unless the original game has them anyway:
+// without them the mod would only work beside whatever the game folder had that day.
+StagingDiff diffStagingDirectory(const QString& stagingDir,
+                                 const QMap<QString, StagingEntry>& baseline);
 
 }  // namespace vtmb
 

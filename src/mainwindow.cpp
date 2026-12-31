@@ -113,6 +113,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include <QFont>
 #include <QFuture>
 #include <QHash>
+#include <QSignalBlocker>
 #include <QIODevice>
 #include <QIcon>
 #include <QInputDialog>
@@ -591,6 +592,7 @@ void MainWindow::setupBloodlines(vtmb::Game* game)
 
   connect(game, &vtmb::Game::conversionsChanged, this, [this, game] {
     showConversions(game);
+    ui->modList->refreshFilters();
   });
 }
 
@@ -621,7 +623,10 @@ void MainWindow::showConversions(const vtmb::Game* game)
         });
     const Executable made(game->executableFor(e.title(), folder),
                           Executable::UseApplicationIcon);
-    if (!playable && e.arguments() == made.arguments() && e.flags() == made.flags()) {
+    const bool sameDir = e.workingDirectory().isEmpty() ||
+                         QDir(e.workingDirectory()) == QDir(made.workingDirectory());
+    if (!playable && e.arguments() == made.arguments() && e.flags() == made.flags() &&
+        e.steamAppID().isEmpty() && sameDir) {
       gone.push_back(e.title());
     }
   }
@@ -630,12 +635,14 @@ void MainWindow::showConversions(const vtmb::Game* game)
   for (const QString& title : gone) {
     list.remove(title);
   }
+  QStringList added;
   if (game->patchIsMod() && !shown.contains("Unofficial_Patch", Qt::CaseInsensitive)) {
     const QString wanted =
         list.titleExists("Bloodlines") ? tr("Unofficial Patch") : QString("Bloodlines");
     if (const auto title = list.makeNonConflictingTitle(wanted)) {
       list.setExecutable(Executable(game->executableFor(*title, "Unofficial_Patch"),
                                     Executable::UseApplicationIcon));
+      added.push_back(*title);
       changed = true;
     }
   }
@@ -644,6 +651,7 @@ void MainWindow::showConversions(const vtmb::Game* game)
       if (const auto title = list.makeNonConflictingTitle(c.title)) {
         list.setExecutable(Executable(game->executableFor(*title, c.folder),
                                       Executable::UseApplicationIcon));
+        added.push_back(*title);
         changed = true;
       }
     }
@@ -651,9 +659,36 @@ void MainWindow::showConversions(const vtmb::Game* game)
 
   if (changed) {
     const QString chosen = ui->executablesListBox->currentText();
+    const QString saved =
+        m_OrganizerCore.currentProfile()
+            ? m_OrganizerCore.currentProfile()
+                  ->setting("", "selected_executable")
+                  .toString()
+            : QString();
     refreshExecutablesList();
-    if (const int i = ui->executablesListBox->findText(chosen); i > 0) {
-      ui->executablesListBox->setCurrentIndex(i);
+    int targetIdx = -1;
+    if (!saved.isEmpty()) {
+      const int i = ui->executablesListBox->findText(saved);
+      if (i > 0) {
+        targetIdx = i;
+      }
+    }
+    if (targetIdx <= 0) {
+      const int i = ui->executablesListBox->findText(chosen);
+      if (i > 0) {
+        targetIdx = i;
+      }
+    }
+    if (targetIdx <= 0 && added.size() == 1) {
+      const int i = ui->executablesListBox->findText(added.front());
+      if (i > 0) {
+        targetIdx = i;
+      }
+    }
+    if (targetIdx > 0) {
+      const QSignalBlocker blocker(ui->executablesListBox);
+      ui->executablesListBox->setCurrentIndex(targetIdx);
+      m_OldExecutableIndex = targetIdx;
     }
   }
 }
@@ -1789,6 +1824,18 @@ void MainWindow::activateSelectedProfile()
 {
   m_OrganizerCore.setCurrentProfile(ui->profileBox->currentText());
 
+  if (auto profile = m_OrganizerCore.currentProfile()) {
+    const QString saved = profile->setting("", "selected_executable").toString();
+    if (!saved.isEmpty()) {
+      const int i = ui->executablesListBox->findText(saved);
+      if (i > 0) {
+        const QSignalBlocker blocker(ui->executablesListBox);
+        ui->executablesListBox->setCurrentIndex(i);
+        m_OldExecutableIndex = i;
+      }
+    }
+  }
+
   m_SavesTab->refreshSaveList();
   m_OrganizerCore.refresh();
   ui->modList->updateModCount();
@@ -2230,7 +2277,19 @@ void MainWindow::readSettings()
       v = 1;
     }
 
-    ui->executablesListBox->setCurrentIndex(*v);
+    // the profile knows better: another one may have been used last, and its game may
+    // only join the list later (showConversions)
+    const auto profile  = m_OrganizerCore.currentProfile();
+    const QString saved =
+        profile ? profile->setting("", "selected_executable").toString() : QString();
+    if (saved.isEmpty()) {
+      ui->executablesListBox->setCurrentIndex(*v);
+    } else {
+      const int i = ui->executablesListBox->findText(saved);
+      const QSignalBlocker blocker(ui->executablesListBox);
+      ui->executablesListBox->setCurrentIndex(i > 0 ? i : *v);
+      m_OldExecutableIndex = ui->executablesListBox->currentIndex();
+    }
   }
 
   s.widgets().restoreIndex(ui->tabWidget);
@@ -2407,6 +2466,9 @@ void MainWindow::on_executablesListBox_currentIndexChanged(int index)
     } else {
       ui->executablesListBox->setCurrentIndex(newCount - 1);
     }
+  } else if (index > 0 && m_OrganizerCore.currentProfile()) {
+    m_OrganizerCore.currentProfile()->storeSetting(
+        "", "selected_executable", ui->executablesListBox->itemText(index));
   }
 }
 
@@ -2446,6 +2508,13 @@ void MainWindow::on_action_Refresh_triggered()
 
 void MainWindow::on_actionAdd_Profile_triggered()
 {
+  const bool wasLocalOverwrite =
+      m_OrganizerCore.currentProfile() &&
+      m_OrganizerCore.currentProfile()->localOverwriteEnabled();
+  const QString oldProfileName =
+      m_OrganizerCore.currentProfile() ? m_OrganizerCore.currentProfile()->name()
+                                       : QString();
+
   for (;;) {
     ProfilesDialog profilesDialog(m_OrganizerCore.currentProfile()->name(),
                                   m_OrganizerCore, this);
@@ -2470,13 +2539,33 @@ void MainWindow::on_actionAdd_Profile_triggered()
     }
   }
 
+  bool needsRefresh = false;
+  if (m_OrganizerCore.currentProfile() &&
+      m_OrganizerCore.currentProfile()->name() == oldProfileName) {
+    // reload settings.ini on the active profile if changed via ProfilesDialog
+    const bool nowLocalOverwrite =
+        QSettings(m_OrganizerCore.currentProfile()->absolutePath() + "/settings.ini",
+                  QSettings::IniFormat)
+            .value("LocalOverwrite", false)
+            .toBool();
+    if (nowLocalOverwrite != wasLocalOverwrite) {
+      m_OrganizerCore.currentProfile()->storeSetting("", "LocalOverwrite",
+                                                     nowLocalOverwrite);
+      needsRefresh = true;
+    }
+  }
+
   auto invalidation = m_OrganizerCore.gameFeatures().gameFeature<BSAInvalidation>();
   if (invalidation != nullptr) {
     if (invalidation->prepareProfile(m_OrganizerCore.currentProfile().get())) {
-      QTimer::singleShot(5, [this] {
-        m_OrganizerCore.refresh();
-      });
+      needsRefresh = true;
     }
+  }
+
+  if (needsRefresh) {
+    QTimer::singleShot(5, [this] {
+      m_OrganizerCore.refresh();
+    });
   }
 }
 
@@ -4042,6 +4131,7 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* event)
     if (data->hasUrls()) {
       QStringList extensions =
           m_OrganizerCore.installationManager()->getSupportedExtensions();
+      extensions.push_back("exe");
 
       // This is probably OK - scan to see if these are moderately sane archive
       // types

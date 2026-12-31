@@ -84,6 +84,7 @@ private:
 
   // external URL
   QUrl m_url;
+  QString m_overwritePath;
 };
 
 #endif

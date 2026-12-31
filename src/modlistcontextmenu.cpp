@@ -2,6 +2,7 @@
 
 #include <report.h>
 
+#include "filedialogmemory.h"
 #include "modlist.h"
 #include "modlistview.h"
 #include "modlistviewactions.h"
@@ -51,6 +52,14 @@ void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
       addAction(installText, [=]() {
         view->actions().installMod("", index);
       });
+      addAction(tr("Install from .exe installer..."), [=, &core]() {
+        const QString exe = FileDialogMemory::getOpenFileName(
+            "installExeMod", view->topLevelWidget(), tr("Choose Mod Installer (.exe)"),
+            QString(), tr("Mod Installer (*.exe)"));
+        if (!exe.isEmpty()) {
+          view->actions().installMod(exe, index);
+        }
+      });
       addAction(createText, [=]() {
         view->actions().createEmptyMod(index);
       });
@@ -61,6 +70,14 @@ void ModListGlobalContextMenu::populate(OrganizerCore& core, ModListView* view,
   } else {
     addAction(tr("Install mod..."), [=]() {
       view->actions().installMod();
+    });
+    addAction(tr("Install from .exe installer..."), [=]() {
+      const QString exe = FileDialogMemory::getOpenFileName(
+          "installExeMod", view->topLevelWidget(), tr("Choose Mod Installer (.exe)"),
+          QString(), tr("Mod Installer (*.exe)"));
+      if (!exe.isEmpty()) {
+        view->actions().installMod(exe);
+      }
     });
     addAction(tr("Create empty mod"), [=]() {
       view->actions().createEmptyMod();
@@ -377,6 +394,18 @@ void ModListContextMenu::addOverwriteActions(ModInfo::Ptr mod)
   addAction(tr("Open in Explorer"), [=]() {
     m_actions.openExplorer(m_selected);
   });
+
+  if (auto profile = m_core.currentProfile()) {
+    addSeparator();
+    QAction* localOver = addAction(tr("Use profile-specific Overwrite"));
+    localOver->setCheckable(true);
+    localOver->setChecked(profile->localOverwriteEnabled());
+    connect(localOver, &QAction::triggered, [this](bool checked) {
+      if (auto p = m_core.currentProfile(); p && p->enableLocalOverwrite(checked)) {
+        m_core.refresh(true);
+      }
+    });
+  }
 }
 
 void ModListContextMenu::addSeparatorActions(ModInfo::Ptr mod)
@@ -558,6 +587,64 @@ void ModListContextMenu::addRegularActions(ModInfo::Ptr mod)
             game->isFolderAvailable(c) ? c : tr("%1 (off)").arg(c);
         addChoice(label, c);
       }
+
+      // Multi-folder mods (e.g. Unofficial_Patch + CQU): let the user pick which
+      // source folders inside the mod to send to the chosen target folder.
+      if (redirectable.size() == 1 && !first.isEmpty()) {
+        const QString& modName        = redirectable.front();
+        const QStringList modFolders  = game->modContentFolders(modName);
+        if (modFolders.size() > 1) {
+          folderMenu->addSeparator();
+          QMenu* srcMenu = folderMenu->addMenu(tr("Folders from mod"));
+          const QStringList selected = game->modRedirectSources(modName);
+          const bool useAll          = selected.isEmpty();
+          for (const QString& src : modFolders) {
+            const bool checked =
+                useAll || selected.contains(src, Qt::CaseInsensitive);
+            QAction* srcAct = srcMenu->addAction(QString(src).replace('&', "&&"));
+            srcAct->setCheckable(true);
+            srcAct->setChecked(checked);
+            connect(srcAct, &QAction::triggered, [game, modName, modFolders, src](bool on) {
+              // folders the mod no longer has do not count
+              QStringList cur;
+              for (const QString& f : game->modRedirectSources(modName)) {
+                if (modFolders.contains(f, Qt::CaseInsensitive)) {
+                  cur.push_back(f);
+                }
+              }
+              if (cur.isEmpty()) {
+                cur = modFolders;
+              }
+              if (on) {
+                if (!cur.contains(src, Qt::CaseInsensitive)) {
+                  cur.push_back(src);
+                }
+              } else {
+                QStringList next;
+                for (const QString& f : cur) {
+                  if (f.compare(src, Qt::CaseInsensitive) != 0) {
+                    next.push_back(f);
+                  }
+                }
+                if (next.isEmpty()) {
+                  return;  // keep at least one folder selected
+                }
+                cur = next;
+              }
+              // All folders checked -> store empty list ("all folders")
+              bool allChecked = true;
+              for (const QString& f : modFolders) {
+                if (!cur.contains(f, Qt::CaseInsensitive)) {
+                  allChecked = false;
+                  break;
+                }
+              }
+              game->setModFolderSources(modName, allChecked ? QStringList{} : cur);
+            });
+          }
+        }
+      }
+
       addMenu(folderMenu);
     }
   }

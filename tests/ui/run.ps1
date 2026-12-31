@@ -6,8 +6,9 @@
 #   DeadWeight-0.8.7, AuspexAudio-1.0.1, Interactive_Lockpicking-1.1
 # -Starts n: starts the game n times and nothing else (0: only opens and closes the program)
 # -Saves: only the saves of a profile
+# -Exe: only .exe installers, with a stand-in for one (tests\ui\game\installer.cpp)
 # -T another folder: several runs side by side (make the downloads with one normal run first)
-param([int]$Seconds=170,[string]$T='',[switch]$Saves,[int]$Starts=-1,[string]$Stage='',[string]$Root=$(if($env:BMO_ROOT){$env:BMO_ROOT}else{'C:\bmo'}))
+param([int]$Seconds=170,[string]$T='',[switch]$Saves,[switch]$Exe,[int]$Starts=-1,[string]$Stage='',[string]$Root=$(if($env:BMO_ROOT){$env:BMO_ROOT}else{'C:\bmo'}))
 $Root=$Root.TrimEnd('\'); if(!$T){ $T="$Root\test" }; if(!$Stage){ $Stage="$Root\dist\Bloodlines Mod Organizer" }
 $ErrorActionPreference='Stop'; $app="$T\app"; $g="$T\game"; $z="$Root\test\zips"; $r="$T\results"
 if(Get-Process BloodlinesModOrganizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app\*" }){ 'the program is running; nothing done'; exit 3 }
@@ -26,8 +27,19 @@ W "$m\old_friend\mod.ini" "[mod]`r`nname = Old Friend`r`nversion = 2.1`r`nauthor
 W "$m\sleeper\blse\scripts\s.py" ''
 $lo="# my own notes`r`n`r`nold_friend # the first one`r`n-sleeper`r`n# below: later`r`n-gone_mod`r`n"; W "$m\loadorder.txt" $lo; if(!(Test-Path "$z\loadorder_start.txt")){ W "$z\loadorder_start.txt" $lo }
 if($Saves){ foreach($f in 'gone.sav','hidden.sav','quick.tga'){ W "$g\Unofficial_Patch\save\$f" "normal $f" }; $env:BMO_TEST_SAVES='1' } else { Remove-Item Env:BMO_TEST_SAVES -ErrorAction SilentlyContinue }
+# an installer like the patch's: a folder with its files beside it, some of them are in the game already
+Remove-Item Env:BMO_TEST_EXE -ErrorAction SilentlyContinue
+if($Exe){
+ $env:BMO_TEST_EXE="$T/installers" -replace '\\','/'; if(Test-Path "$T\installers"){ Remove-Item "$T\installers" -Recurse -Force }; $i="$T\installers\VTMBup121.rc1 80 2 2026-01-02T03-04Z AbCd1234"
+ foreach($f in 'Vampire\pack000.vpk','Vampire\pack102.vpk','Vampire\maps\graphs\a.ain','Vampire\sound\a.wav','Vampire\dlls\vampire.dll','Unofficial_Patch\python\fileutil.py','Unofficial_Patch\python\vamputil.py','Unofficial_Patch\python\left_over.py','Bin\engine.dll'){ W "$g\$f" "old $f" }
+ foreach($f in 'Vampire\pack102.vpk','Vampire\maps\graphs\a.ain','Unofficial_Patch\python\fileutil.py','Unofficial_Patch\materials\test\skin.vmt'){ New-Item -ItemType Directory -Force (Split-Path "$i files\$f") | Out-Null; Copy-Item "$g\$f" "$i files\$f" }
+ foreach($f in 'Vampire.exe','Vampire\dlls\vampire.dll','Unofficial_Patch\python\vamputil.py','Unofficial_Patch\cfg\default.cfg','Bin\loader\loader.ini','unins000.exe'){ W "$i files\$f" "new $f" }
+ W "$i files\Unofficial_Patch\gameinfo.txt" 'Hint "Unofficial Patch 12.1: Bug Fixes and Restored Content."'; Copy-Item "$Root\build\fakegame\installer.exe" "$i.exe"
+ W "$app\profiles\Default\settings.ini" "[General]`r`nselected_executable=Bloodlines without the patch`r`n"
+ New-Item -ItemType Directory -Force "$app\downloads" | Out-Null; Copy-Item "$i.exe" "$app\downloads\"; Copy-Item "$i files" "$app\downloads\" -Recurse
+}
 # downloads
-if($Starts -lt 0){ foreach($f in 'BLSE-0.8.4','EngineFixes-1.4.1','EngineFixes-1.5','MemoryLimitExpansion-1.3','GiltUI-1.1','GiltUI-1.2','DeadWeight-0.8.7','AuspexAudio-1.0.1','Interactive_Lockpicking-1.1'){ if(!(Test-Path "$z\$f.zip")){ "missing: $z\$f.zip"; exit 2 } } }
+if($Starts -lt 0 -and !$Exe){ foreach($f in 'BLSE-0.8.4','EngineFixes-1.4.1','EngineFixes-1.5','MemoryLimitExpansion-1.3','GiltUI-1.1','GiltUI-1.2','DeadWeight-0.8.7','AuspexAudio-1.0.1','Interactive_Lockpicking-1.1'){ if(!(Test-Path "$z\$f.zip")){ "missing: $z\$f.zip"; exit 2 } } }
 function Zip($name,$files){ $s="$T\pack"; if(Test-Path $s){ Remove-Item $s -Recurse -Force }; foreach($k in $files.Keys){ W "$s\$k" $files[$k] }; if(Test-Path "$z\$name"){ Remove-Item "$z\$name" }; Compress-Archive "$s\*" "$z\$name"; Remove-Item $s -Recurse -Force }
 if(!(Test-Path "$z\needy.zip")){
  Zip 'skin_a.zip' @{'skin_a\mod.ini'="[mod]`r`nname = Skin A`r`n";'skin_a\materials\test\skin.vmt'='a';'readme.txt'='a'}
@@ -44,7 +56,7 @@ if(!(Test-Path "$z\conversion_add.zip")){
 if(!(Test-Path "$z\patch.zip")){ Zip 'patch.zip' @{'Unofficial_Patch\gameinfo.txt'='Hint "Unofficial Patch 12.5: Test."';'Unofficial_Patch\cfg\default.cfg'='d';'Unofficial_Patch\materials\test\patch.vmt'='p';'Bin\loader\wesp-fixes.vtm'='x'} }
 W "$app\portable.txt" ''
 # as Windows' own unpacker leaves them; the second one is not a part of the program
-if($Starts -lt 0 -and !$Saves){ W "$app\plugins\stranger.dll" 'x'; foreach($f in 'helper.exe','plugins\stranger.dll'){ Set-Content "$app\$f" -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3" } }
+if($Starts -lt 0 -and !$Saves -and !$Exe){ W "$app\plugins\stranger.dll" 'x'; foreach($f in 'helper.exe','plugins\stranger.dll'){ Set-Content "$app\$f" -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3" } }
 W "$app\ModOrganizer.ini" "[General]`r`ngameName=Vampire: The Masquerade - Bloodlines`r`ngamePath=@ByteArray($($g -replace '\\','\\'))`r`nselected_profile=@ByteArray(Default)`r`nfirst_start=true`r`n`r`n[Settings]`r`noffline_mode=true`r`n$(if($Saves){"profile_local_saves=true`r`nprofile_local_inis=true`r`n"})"
 Add-Type @"
 using System;using System.Runtime.InteropServices;

@@ -374,6 +374,9 @@ static void staging()
   CHECK(diff.added == QStringList({"Open_Elysium/gameinfo.txt"}));
   CHECK(diff.modified == QStringList({"Vampire.exe"}));
 
+  write(d.path() + "/patched.exe", "MZ vampire.dat noseqence.txt"); write(d.path() + "/original.exe", "MZ Steam.dll");
+  CHECK(deletesGameFiles(d.path() + "/patched.exe") && !deletesGameFiles(d.path() + "/original.exe") && !deletesGameFiles(d.path() + "/none.exe") && filesPatchDeletes().contains("Bin/steam.dll") && filesPatchDeletes().size() == 13);
+
   // a file written again without a change: needed when it is not the original game's
   CHECK(isStockFile("Vampire.exe") && isStockFile("vampire/dlls/x.dll") && isStockFile("Bin\\a.dll") && !isStockFile("Unofficial_Patch/python/vamputil.py") && !isStockFile("Patch_Extras/a.txt"));
   {

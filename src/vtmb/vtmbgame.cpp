@@ -1049,6 +1049,38 @@ MappingType Game::mappings() const
     }
   }
 
+  // The patch's Vampire.exe deletes files of the original game from the real folder. Linked
+  // to files that do not exist, they are not there for it, and nothing can be deleted.
+  {
+    QStringList roots = {m_path};
+    if (const auto* list = m_organizer->modList()) {
+      for (const QString& name : list->allModsByProfilePriority()) {
+        const auto* mod = list->getMod(name);
+        if (mod && list->state(name).testFlag(IModList::STATE_ACTIVE)) {
+          roots.push_back(mod->absolutePath());
+        }
+      }
+    }
+    roots.push_back(m_organizer->overwritePath());
+    QString exe;
+    for (const QString& root : roots) {
+      if (QFileInfo::exists(root + "/" + binaryName())) {
+        exe = root + "/" + binaryName();  // the last one wins
+      }
+    }
+    if (deletesGameFiles(exe) && QDir().mkpath(empty)) {
+      introduce(m_path + "/Bin");
+      for (const QString& f : filesPatchDeletes()) {
+        if (std::any_of(roots.begin(), roots.end(), [&](const QString& root) {
+              return QFileInfo::exists(root + "/" + f);
+            })) {
+          m.push_back({empty + "/hidden " + QFileInfo(f).fileName(), m_path + "/" + f,
+                       false, false});
+        }
+      }
+    }
+  }
+
   // what the player makes belongs to the game: without this, new saves would go to the
   // overwrite folder, and the game started on its own would not know them
   const auto profile = m_organizer->profile();

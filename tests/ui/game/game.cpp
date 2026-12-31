@@ -40,6 +40,10 @@ int main(int argc, char** argv)
   FILE* out = fopen(second ? "Bin\\loader\\blse\\blse_server.log" : "Bin\\loader\\blse\\blse.log", "wb"); if (!out) return 3;
   char dir[MAX_PATH]; GetCurrentDirectoryA(MAX_PATH, dir);
   fprintf(out, "command %s\nfolder %s\n", cmd, dir);
+  // the patch's Vampire.exe deletes these before every start
+  fprintf(out, "cleaned");
+  for (const char* f : {"loader.dll", "loader.ini", "dbghelp.dll", "dbghelp.ini", "steam.dll", "bin\\loader.dll", "bin\\loader.ini", "bin\\dbghelp.dll", "bin\\dbghelp.ini", "bin\\steam.dll", "a_basetexture.tth", "vampire.dat", "noseqence.txt"}) { const std::string full = std::string(dir) + "\\" + f; const bool there = GetFileAttributesA(full.c_str()) != INVALID_FILE_ATTRIBUTES; const int gone = remove(full.c_str()); if (there || gone == 0) fprintf(out, " %s", f); }
+  fprintf(out, ".\n");
   WIN32_FIND_DATAA d; HANDLE h = FindFirstFileA("Bin\\loader\\*.vtm", &d);
   if (h != INVALID_HANDLE_VALUE) { do fprintf(out, "vtm %s\n", d.cFileName); while (FindNextFileA(h, &d)); FindClose(h); }
   h = FindFirstFileA("Bin\\loader\\blse\\mods\\*", &d);

@@ -286,6 +286,7 @@ void UiTest::run()
   {
     const QString before = text(m_game + "/Bin/loader/blse/mods/loadorder.txt"), blse = m_game + "/Bin/loader/blse/";
     auto* run = m_window->findChild<QAbstractButton*>("startButton");
+    { QFile f(mods + "/Needy/dbghelp.ini"); (void)f.open(QIODevice::WriteOnly); f.write("a mod's"); }
     QElapsedTimer t; t.start();
     QTimer::singleShot(1500, this, [this] { if (auto* w = QApplication::activeModalWidget()) shot(w, "7_running"); else shot(m_window, "7_running"); });
     run->click();
@@ -294,6 +295,9 @@ void UiTest::run()
     const QString one = text(blse + "blse.log"), two = text(blse + "blse_server.log");
     say("the game took " + QString::number(ms) + " ms\n" + one + "----\n" + two + "----");
     check(one.contains("-game") && one.contains("Unofficial_Patch"), "the game starts with -game Unofficial_Patch");
+    { QStringList lost; for (const QString f : {"Steam.dll", "dbghelp.dll", "vampire.dat", "a_basetexture.tth", "noseqence.txt", "Bin/dbghelp.dll"}) if (text(m_game + "/" + f) != "original " + QString(f).replace('/', '\\')) lost << f;
+      check(lost.isEmpty(), "files the patch deletes at every start are still in the game folder; lost: " + lost.join(" "));
+      check(text(mods + "/Needy/dbghelp.ini") == "a mod's" && one.contains("cleaned.") && two.contains("cleaned."), "nor from a mod, and neither process sees them"); QFile::remove(mods + "/Needy/dbghelp.ini"); }
     check(one.contains("blse.vtm 1") && one.contains("mod giltui") && one.contains("skin loose"), "the game sees the mods");
     check(one.contains("font added 110 removed 110") && two.contains("font added 110 removed 110"), "Windows loads a font of a mod, in both processes");
     check(two.contains("blse.vtm 1") && two.contains("mod giltui") && two.contains("end"), "so does its second process (Memory Limit Expansion)");
@@ -894,6 +898,7 @@ void UiTest::ownSaves()
   check(contents(normal) == before, "and the normal saves are still the same");
   QStringList left; for (QDirIterator it(m_o->overwritePath(), QDir::Files, QDirIterator::Subdirectories); it.hasNext();) left << it.next();
   check(left.filter("save").isEmpty(), "no saves in Overwrite " + left.join(" "));
+  { QStringList lost; for (const QString f : {"Steam.dll", "dbghelp.dll", "vampire.dat", "a_basetexture.tth", "noseqence.txt", "Bin/dbghelp.dll"}) if (!QFileInfo::exists(m_game + "/" + f)) lost << f; check(lost.isEmpty(), "without any mod, too, the patch cannot delete the game's files; lost: " + lost.join(" ")); }
 
   // the Profiles window: transfer, switch off, on again
   auto* action = m_window->findChild<QAction*>("actionAdd_Profile"); check(action != nullptr, "there is a Profiles button");

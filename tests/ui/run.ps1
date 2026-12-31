@@ -21,6 +21,7 @@ function W($f,$t){ New-Item -ItemType Directory -Force (Split-Path $f) | Out-Nul
 New-Item -ItemType Directory -Force $g | Out-Null; Copy-Item $Root\build\fakegame\Vampire.exe $g; W "$g\Vampire\cfg\config.cfg" ''; W "$g\Vampire\materials\test\skin.vmt" 'game'
 W "$g\Unofficial_Patch\gameinfo.txt" 'Hint "Unofficial Patch 12.0: Bug Fixes and Restored Content."'; W "$g\Unofficial_Patch\cfg\config.cfg" "volume `"1`"`r`n"
 W "$g\Unofficial_Patch\save\quick.sav" 'x'; W "$g\Unofficial_Patch\materials\test\skin.vmt" 'patch'
+foreach($f in 'Steam.dll','dbghelp.dll','vampire.dat','a_basetexture.tth','noseqence.txt','Bin\dbghelp.dll'){ W "$g\$f" "original $f" }  # the patch's Vampire.exe deletes these
 foreach($v in 'ant2684-fixes-adjustments','wesp-fixes','vtmb-tweaks'){ W "$g\Bin\loader\$v.vtm" 'x' }
 $m="$g\Bin\loader\blse\mods"
 W "$m\old_friend\mod.ini" "[mod]`r`nname = Old Friend`r`nversion = 2.1`r`nauthor = Somebody`r`n"; W "$m\old_friend\old_friend.ini" "[x]`r`nvolume = 7`r`n"; W "$m\old_friend\blse\scripts\old.py" ''

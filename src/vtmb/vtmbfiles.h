@@ -321,6 +321,11 @@ QString suggestModNameFromExe(const QString& exeFileName);
 
 // Does this file belong to the original game, which every mod can rely on?
 bool isStockFile(const QString& relPath);
+
+// The Unofficial Patch's Vampire.exe deletes these from the game folder before every start,
+// among them files of the original game.
+QStringList filesPatchDeletes();
+bool deletesGameFiles(const QString& exe);
 quint64 fileIdOf(const QString& file);
 
 // Installers put shortcuts on the desktop that lead into the temporary folder. This

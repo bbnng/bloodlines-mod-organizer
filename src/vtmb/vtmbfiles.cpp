@@ -1224,6 +1224,25 @@ bool isStockFile(const QString& relPath)
                                                          Qt::CaseInsensitive);
 }
 
+QStringList filesPatchDeletes()
+{
+  // SanitizeGameFolders() in the source that comes with the patch
+  QStringList files = {"a_basetexture.tth", "vampire.dat", "noseqence.txt"};
+  for (const char* f :
+       {"loader.dll", "loader.ini", "dbghelp.dll", "dbghelp.ini", "steam.dll"}) {
+    files << f << QString("Bin/") + f;
+  }
+  return files;
+}
+
+bool deletesGameFiles(const QString& exe)
+{
+  QFile f(exe);
+  // the names are in the program; the original one does not know this file
+  return f.open(QIODevice::ReadOnly) &&
+         f.read(16 * 1024 * 1024).contains("noseqence.txt");
+}
+
 quint64 fileIdOf(const QString& file)
 {
   const HANDLE h = ::CreateFileW(
